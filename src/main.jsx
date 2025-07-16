@@ -1,0 +1,40 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import './index.css';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import Layout from './Layout';
+import UserMaintainance from './components/pages/UserMaintainance';
+import DataInput from './components/pages/DataInput';
+import ReferenceTables from './components/pages/ReferenceTables';
+import RRCP from './components/pages/RRCP';
+import PaymentManagement from './components/pages/PaymentManagement';
+import Dashboard from './components/pages/Dashboard';
+import Reports from './components/pages/Reports';
+import ContactUs from './components/pages/ContactUs';
+import SignupPage from './components/login/SignUp';
+import { LoginPage } from './components/login/Login';
+
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { path: 'Login', element: <LoginPage /> },
+      { path: 'SignUp', element: <SignupPage /> },
+      { path: '', element: <Dashboard /> },
+      { path: 'user-maintenance', element: <UserMaintainance /> },
+      { path: 'data-input', element: <DataInput /> },
+      { path: 'reference-tables', element: <ReferenceTables /> },
+      { path: 'rrcp-engine', element: <RRCP /> },
+      { path: 'payment-management', element: <PaymentManagement /> },
+      { path: 'reports', element: <Reports /> },
+      { path: 'contact-us', element: <ContactUs /> },
+    ],
+  },
+]);
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <RouterProvider router={router} />
+  </StrictMode>
+);
