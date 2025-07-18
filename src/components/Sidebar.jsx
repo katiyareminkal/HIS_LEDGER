@@ -2,10 +2,11 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { auth, db } from '../Firebase/firebase';
 import { doc, getDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   Home, Users, FileText, Database,
   Settings, DollarSign, BarChart2,
-  MessageCircle, Menu, LogOut
+  MessageCircle, Menu, LogOut,ShieldCheck
 } from 'lucide-react';
 
 const menuItems = [
@@ -15,6 +16,7 @@ const menuItems = [
   { label: 'Reference Tables', path: '/reference-tables', icon: <FileText size={18} /> },
   { label: 'RRCP Engine', path: '/rrcp-engine', icon: <Settings size={18} /> },
   { label: 'Payment Management', path: '/payment-management', icon: <DollarSign size={18} /> },
+  { label: 'Approve', path: '/approve', icon: <ShieldCheck size={18} /> },
   { label: 'Reports', path: '/reports', icon: <BarChart2 size={18} /> },
   { label: 'Contact Us', path: '/contact-us', icon: <MessageCircle size={18} /> },
 ];
@@ -25,11 +27,16 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [userRole, setUserRole] = useState(null);
   const [userPermissions, setUserPermissions] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchUserInfo = async () => {
-      const currentUser = auth.currentUser;
-      if (!currentUser) return;
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      if (!currentUser) {
+        setUserRole(null);
+        setUserPermissions([]);
+        setLoading(false);
+        return;
+      }
 
       try {
         const userRef = doc(db, 'users', currentUser.uid);
@@ -41,10 +48,12 @@ export default function Sidebar() {
         }
       } catch (err) {
         console.error('Error fetching user info:', err);
+      } finally {
+        setLoading(false);
       }
-    };
+    });
 
-    fetchUserInfo();
+    return () => unsubscribe();
   }, []);
 
   const visibleItems = useMemo(() => {
@@ -54,14 +63,13 @@ export default function Sidebar() {
     return menuItems.filter(item => userPermissions.includes(item.label));
   }, [userRole, userPermissions]);
 
-  // Optional: show loading state
-  // if (!userRole) {
-  //   return (
-  //     <div className="w-60 bg-gray-100 text-gray-500 p-4">
-  //       Loading Sidebar...
-  //     </div>
-  //   );
-  // }
+  if (loading) {
+    return (
+      <div className="w-60 bg-gray-100 text-gray-500 p-4">
+        Loading Sidebar...
+      </div>
+    );
+  }
 
   return (
     <div
@@ -100,7 +108,8 @@ export default function Sidebar() {
       {/* Logout Section */}
       <div className="p-2">
         <button
-          onClick={() => {
+          onClick={async () => {
+            await auth.signOut();
             localStorage.clear();
             navigate('/Login');
           }}
