@@ -4,8 +4,8 @@ import { db,storage,ref,uploadBytesResumable,auth } from '../../Firebase/firebas
 import { query, where, getDocs, collection, writeBatch, doc } from "firebase/firestore";
 
 const DataInput = () => {
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+    const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
@@ -181,32 +181,28 @@ const DataInput = () => {
         <h1 className="text-2xl font-bold text-gray-800">Data Input</h1>
 
         <div className="flex items-center gap-4">
-          <select
-            value={selectedYear}
-            onChange={(e) => setSelectedYear(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
-          >
-            {Array.from({ length: new Date().getFullYear() - 2020 + 1 }, (_, i) => {
-              const year = 2020 + i;
-              return <option key={year} value={year}>{year}</option>;
-            })}
-          </select>
+      {/* Start Date */}
+      <div className="flex flex-col">
+        <label className="text-sm text-gray-600 mb-1">Start Date</label>
+        <input
+          type="date"
+          value={startDate}
+          onChange={(e) => setStartDate(e.target.value)}
+          className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
+        />
+      </div>
 
-          <select
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
-          >
-            {[
-              'January', 'February', 'March', 'April', 'May', 'June',
-              'July', 'August', 'September', 'October', 'November', 'December'
-            ].map((month, index) => (
-              <option key={index} value={index + 1}>
-                {month}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* End Date */}
+      <div className="flex flex-col">
+        <label className="text-sm text-gray-600 mb-1">End Date</label>
+        <input
+          type="date"
+          value={endDate}
+          onChange={(e) => setEndDate(e.target.value)}
+          className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
+        />
+      </div>
+    </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

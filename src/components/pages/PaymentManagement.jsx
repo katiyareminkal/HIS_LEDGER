@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { db } from '../../Firebase/firebase';
-import { collection, getDocs, writeBatch, doc as docRef, updateDoc } from 'firebase/firestore';
+import { auth, db } from '../../Firebase/firebase';
+import { collection, getDocs, writeBatch, doc as docRef, updateDoc, getDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 
 const PaymentManagement = () => {
   const [data, setData] = useState([]);
@@ -15,6 +16,34 @@ const PaymentManagement = () => {
   const [allocateAmount, setAllocateAmount] = useState('');
   const [proNames, setProNames] = useState([]);
   const [changesPending, setChangesPending] = useState(false);
+  const [currentUserInfo, setCurrentUserInfo] = useState({
+    uid: '',
+    name: '',
+  });
+  
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        try {
+          const userRef = docRef(db, 'users', user.uid);
+          const userSnap = await getDoc(userRef);
+          if (userSnap.exists()) {
+            const data = userSnap.data();
+            setCurrentUserInfo({
+              uid: user.uid,
+              name: data.name || 'User',
+            });
+          }
+        } catch (error) {
+          console.error('Error fetching user:', error);
+        }
+      }
+    });
+  
+    return () => unsubscribe();
+  }, []);
+
+  console.log("current user", currentUserInfo)
 
   useEffect(() => {
     const fetchData = async () => {
@@ -126,62 +155,75 @@ const PaymentManagement = () => {
   };
 
   const handleApplyProAndAllocate = () => {
-    if (!selectedPro || !allocateAmount) {
-      alert('Please select a PRO and enter an allocation amount');
-      return;
-    }
-  
-    const amount = parseFloat(allocateAmount);
-    if (isNaN(amount) || amount <= 0) {
-      alert('Please enter a valid positive amount');
-      return;
-    }
-  
-    const filteredDoctors = filters['Doctor'] || [];
-    if (filteredDoctors.length === 0) {
-      alert('Please filter by at least one Doctor');
-      return;
-    }
-  
-    const filteredData = data.filter(doc => filteredDoctors.includes(doc['Doctor']));
-    const positiveDifferenceRows = filteredData.filter(doc => {
-      const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-      return difference > 0;
-    });
-  
-    if (positiveDifferenceRows.length === 0) {
-      alert('No rows with positive difference available for allocation.');
-      return;
-    }
-  
-    // Calculate total positive difference
-    const totalPositiveDifference = positiveDifferenceRows.reduce((sum, doc) => {
-      const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-      return sum + difference;
-    }, 0);
-  
-    // Validate allocation amount
-    if (Math.abs(amount - totalPositiveDifference) > 0.01) {
-      alert(`Allocated amount (${amount}) must equal total positive difference (${totalPositiveDifference}). Please adjust the amount.`);
-      return;
-    }
-  
-    // Update editing state & rowPros (DO NOT modify data here)
-    const newEditing = { ...editing };
-    const newRowPros = { ...rowPros };
-  
-    positiveDifferenceRows.forEach(doc => {
-      const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-      newEditing[`amountPaid_${doc.id}`] = difference;
-      newRowPros[doc.id] = selectedPro;
-    });
-  
-    setEditing(newEditing);
-    setRowPros(newRowPros);
-    setChangesPending(true);
-  
-    alert(`PRO and amount ${amount} allocated to ${positiveDifferenceRows.length} records`);
-  };
+  if (!selectedPro || !allocateAmount) {
+    alert('Please select a PRO and enter an allocation amount');
+    return;
+  }
+
+  const amount = parseFloat(allocateAmount);
+  if (isNaN(amount) || amount <= 0) {
+    alert('Please enter a valid positive amount');
+    return;
+  }
+
+  const filteredDoctors = filters['Doctor'] || [];
+  if (filteredDoctors.length === 0) {
+    alert('Please filter by at least one Doctor');
+    return;
+  }
+
+  // Only 1 doctor should be selected
+  if (filteredDoctors.length > 1) {
+    alert('Please filter by only one Doctor');
+    return;
+  }
+
+  const filteredData = data.filter(doc => filteredDoctors.includes(doc['Doctor']));
+  const positiveDifferenceRows = filteredData.filter(doc => {
+    const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+    return difference > 0;
+  });
+
+  if (positiveDifferenceRows.length === 0) {
+    alert('No rows with positive difference available for allocation.');
+    return;
+  }
+
+  const totalPositiveDifference = positiveDifferenceRows.reduce((sum, doc) => {
+    const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+    return sum + difference;
+  }, 0);
+
+  if (amount > totalPositiveDifference + 0.01) {
+    alert(`Allocated amount (${amount}) cannot be more than total positive difference (${totalPositiveDifference}).`);
+    return;
+  }
+
+  // Allocate amount sequentially
+  const newEditing = { ...editing };
+  const newRowPros = { ...rowPros };
+
+  let remaining = amount;
+
+  for (const doc of positiveDifferenceRows) {
+    if (remaining <= 0) break;
+
+    const docDifference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+    const toAllocate = Math.min(docDifference, remaining);
+
+    newEditing[`amountPaid_${doc.id}`] = toAllocate;
+    newRowPros[doc.id] = selectedPro;
+
+    remaining -= toAllocate;
+  }
+
+  setEditing(newEditing);
+  setRowPros(newRowPros);
+  setChangesPending(true);
+
+  alert(`PRO and ₹${amount} allocated to records. Remaining unallocated: ₹${remaining.toFixed(2)}`);
+};
+
   
   const handleSaveChanges = async () => {
     if (!changesPending) {
@@ -234,7 +276,11 @@ const PaymentManagement = () => {
         paidAmount: amountPaid,
         'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
         'paid approved': amountPaid > 0 ? false : null,
+        allocatedByUserName: currentUserInfo.name,
+        allocatedByUserUid: currentUserInfo.uid,
       });
+
+      // create a collection doctor payments. amount paid, payabale amount , paid at.
   
       updatedDocIds.push(doc.id);
     });
@@ -451,24 +497,24 @@ const PaymentManagement = () => {
     return (
       <div className="overflow-auto max-h-[600px] border rounded text-xs mt-4">
         <table className="min-w-full border">
-          <thead className="bg-gray-100 sticky top-0 text-xs">
+          <thead className="bg-gray-300 sticky top-0 text-sm ">
             <tr>
-              <th className="border px-2 py-1">
+              <th className="border px-2 py-3">
                 <div className="flex items-center justify-between">
                   <span>Sr.No</span>
                 </div>
               </th>
-              <th className="border px-2 py-1">
+              {/* <th className="border px-2 py-1">
                 <div className="flex items-center justify-between">
                   <span>Patient ID</span>
                 </div>
-              </th>
-              <th className="border px-2 py-1">
+              </th> */}
+              <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
                   <span>Patient Name</span>
                   <svg
                     onClick={() => handleFilterClick('Patient Name')}
-                    className="w-4 h-4 cursor-pointer text-gray-600 hover:text-gray-800"
+                    className="w-4 h-4 cursor-pointer text-gray-600 hover:text-gray-800 ml-2"
                     xmlns="http://www.w3.org/2000/svg"
                     fill="none"
                     viewBox="0 0 24 24"
@@ -483,7 +529,7 @@ const PaymentManagement = () => {
                   <span>Doctor</span>
                   <svg
                     onClick={() => handleFilterClick('Doctor')}
-                    className="w-4 h-4 cursor-pointer text-gray-600 hover:text-gray-800"
+                    className="w-4 h-4 cursor-pointer text-gray-600 hover:text-gray-800 ml-1"
                     xmlns="http://www.w3.org/2000/svg"
                     fill="none"
                     viewBox="0 0 24 24"
@@ -518,17 +564,17 @@ const PaymentManagement = () => {
                   <span>Net</span>
                 </div>
               </th>
-              <th className="border px-2 py-1">
+              <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
                   <span>Doctor Group</span>
                 </div>
               </th>
-              <th className="border px-2 py-1">
+              <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
                   <span>S. Dis Master</span>
                 </div>
               </th>
-              <th className="border px-2 py-1">
+              <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
                   <span>S. Dis Payable</span>
                 </div>
@@ -538,7 +584,7 @@ const PaymentManagement = () => {
                   <span>Adjustment</span>
                 </div>
               </th>
-              <th className="border px-2 py-1">
+              <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
                   <span>Payable Amount</span>
                 </div>
@@ -572,7 +618,7 @@ const PaymentManagement = () => {
                 return (
                   <tr key={doc.id} className={paymentStatusColor}>
                     <td className="border px-2 py-1">{doc['#']}</td>
-                    <td className="border px-2 py-1">{doc['Patient ID']}</td>
+                    {/* <td className="border px-2 py-1">{doc['Patient ID']}</td> */}
                     <td className="border px-2 py-1">{doc['Patient Name']}</td>
                     <td className="border px-2 py-1">{doc['Doctor']}</td>
                     <td className="border px-2 py-1">{doc['Billable Items']}</td>
@@ -586,36 +632,38 @@ const PaymentManagement = () => {
                     <td className="border px-2 py-1">{doc.userSDis || 'N/A'}</td>
                     <td className="border px-2 py-1">{difference}</td>
                     <td className="border px-2 py-1">{date}</td>
-                    <td className="border px-2 py-1">
-                    <div className="flex flex-col text-xs">
-                     <span className="text-gray-700 font-medium">
-                    Current: {(rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO || '-')}
-                     </span>
-                   <span className="text-gray-500">
-                Saved: {doc.PRO || '-'}
-                </span>
+                    <td className="border px-2 py-1 align-top">
+  <div className="flex flex-col text-xs gap-1 p-1 rounded">
+    <div>
+      <span className="text-gray-700 font-semibold block">Current:</span>
+      <span className="text-black">{(rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO || '-')}</span>
+    </div>
+    <div>
+      <span className="text-gray-500 font-medium block">Saved:</span>
+      <span className="text-gray-600">{doc.PRO || '-'}</span>
+    </div>
+    <select
+      value={(rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO ?? '')}
+      onChange={(e) => handleInputChange(doc.id, 'pro', e.target.value)}
+      className="w-full border border-gray-300 rounded-md px-2 py-1 text-xs mt-1 focus:outline-none focus:ring-1 focus:ring-black bg-white"
+    >
+      <option value="">Select PRO</option>
+      {proNames.map((pro, idx) => (
+        <option key={idx} value={pro}>{pro}</option>
+      ))}
+    </select>
+  </div>
+</td>
 
-                 <select
-                  value={(rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO ?? '')}
-                 onChange={(e) => handleInputChange(doc.id, 'pro', e.target.value)}
-                 className="w-full border rounded px-10 py-1 text-xs mt-1"
-                   >
-                       <option value="">Select PRO</option>
-                     {proNames.map((pro, idx) => (
-                   <option key={idx} value={pro}>{pro}</option>
-                   ))}
-                   </select>
-                   </div>
-                    </td>
+<td className="border px-2 py-1 align-center">
+  <input
+    type="number"
+    value={amountPaid}
+    onChange={(e) => handleInputChange(doc.id, 'amountPaid', e.target.value)}
+    className="w-24 border border-gray-300 rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-black"
+  />
+</td>
 
-                    <td className="border px-2 py-1">
-                      <input
-                        type="number"
-                        value={amountPaid}
-                        onChange={(e) => handleInputChange(doc.id, 'amountPaid', e.target.value)}
-                        className="w-20 border rounded px-1 py-0.5"
-                      />
-                    </td>
                     <td className="border px-2 py-1">
                       <button
                         onClick={() => handleSaveSingleRow(doc)}
@@ -657,38 +705,50 @@ const PaymentManagement = () => {
         </div>
       </div>
 
-      <div className="bg-white shadow-md rounded-lg p-4 flex items-center">
-          <select
-            value={selectedPro}
-            onChange={(e) => setSelectedPro(e.target.value)}
-            className="mr-2 border rounded px-2 py-1 text-sm"
-          >
-            <option value="">Select PRO</option>
-            {proNames.map((pro, idx) => (
-              <option key={idx} value={pro}>{pro}</option>
-            ))}
-          </select>
-          <input
-            type="number"
-            value={allocateAmount}
-            onChange={(e) => setAllocateAmount(e.target.value)}
-            placeholder="Allocate Amount"
-            className="border rounded px-2 py-1 text-sm"
-          />
-          <button
-            onClick={handleApplyProAndAllocate}
-            className="ml-2 bg-black text-white px-2 py-1 rounded hover:bg-black"
-          >
-            Apply PRO & Allocate
-          </button>
-          <button
-            onClick={handleSaveChanges}
-            className="ml-2 bg-gray-500 text-white px-2 py-1 rounded hover:bg-gray-700"
-            disabled={!changesPending}
-          >
-            Save
-          </button>
-        </div>
+      <div className="bg-white shadow-md rounded-lg p-4 flex justify-between items-center mb-8">
+  {/* Left: Select PRO */}
+  <div>
+    <select
+      value={selectedPro}
+      onChange={(e) => setSelectedPro(e.target.value)}
+      className="border rounded px-2 py-1 text-sm"
+    >
+      <option value="">Select PRO</option>
+      {proNames.map((pro, idx) => (
+        <option key={idx} value={pro}>{pro}</option>
+      ))}
+    </select>
+  </div>
+
+  {/* Center: Allocate Amount + Apply Button */}
+  <div className="flex items-center gap-2">
+    <input
+      type="number"
+      value={allocateAmount}
+      onChange={(e) => setAllocateAmount(e.target.value)}
+      placeholder="Allocate Amount"
+      className="border rounded px-2 py-1 text-sm"
+    />
+    <button
+      onClick={handleApplyProAndAllocate}
+      className="bg-black text-white px-2 py-1 rounded hover:bg-black"
+    >
+      Apply PRO & Allocate
+    </button>
+  </div>
+
+  {/* Right: Save Button */}
+  <div>
+    <button
+      onClick={handleSaveChanges}
+      className="bg-gray-500 text-white px-2 py-1 rounded hover:bg-gray-700"
+      disabled={!changesPending}
+    >
+      Save
+    </button>
+  </div>
+</div>
+
 
       <h2 className="text-xl font-semibold text-gray-700 mb-2">Updated Payments</h2>
 

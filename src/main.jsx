@@ -14,6 +14,9 @@ import ContactUs from './components/pages/ContactUs';
 import SignupPage from './components/login/SignUp';
 import { LoginPage } from './components/login/Login';
 import PendingApprovalPage from './components/pages/PendingApprovalPage';
+import PaymentConfirmation from './components/pages/PaymentConfirmation';
+import FinalCheck from './components/pages/FinalCheck';
+import RemarkedDoctors from "./components/pages/RemarkedDoctors"
 
 const router = createBrowserRouter([
   {
@@ -29,6 +32,9 @@ const router = createBrowserRouter([
       { path: 'approve', element: <PendingApprovalPage /> },
       { path: 'rrcp-engine', element: <DoctorMatcher /> },
       { path: 'payment-management', element: <PaymentManagement /> },
+      { path: 'payment-confirmation', element: <PaymentConfirmation/> },
+      { path: 'final-check', element: <FinalCheck/> },
+       { path: 'remarked-doctors', element: <RemarkedDoctors/> },
       { path: 'reports', element: <Reports /> },
       { path: 'contact-us', element: <ContactUs /> },
     ],
