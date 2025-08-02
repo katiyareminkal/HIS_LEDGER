@@ -5,7 +5,7 @@ const ModulesList = () => {
   const modules = [
     // Module A - E-Invoicing
     {
-      title: "E-Invoicing – Ready, Click Go!",
+      title: "Data Mapping – Ready, Click Go!",
       features: [
         { name: "Instant E-Invoice Generation & IRN Integration" },
         { name: "Auto-Integration with Billing Software" },
@@ -17,7 +17,7 @@ const ModulesList = () => {
     },
     // Module B - E-Way Bill
     {
-      title: "E-Way Bill Module – Let's clear the roadblocks!",
+      title: "RRCP Engine – Let's clear the roadblocks!",
       features: [
         { name: "One-Click E-Way Bill Generation", description: "Generate single or bulk e-way bills in seconds, error-free." },
         { name: "Part A & B Auto-Fill from Invoices", description: "Reduce manual entry with smart auto-fill from existing invoice data." },
@@ -27,7 +27,7 @@ const ModulesList = () => {
     },
     // Module C - GST Compliances
     {
-      title: "GST Compliances Module – Make your compliances fantastic with GSTastic!",
+      title: "Payment Managment - Manage your payments easily!",
       features: [
         { name: "GSTR 1, 3B, 9, 9C Filing Made Easy", description: "Step-by-step guided filing process with built-in validation checks." },
         { name: "Smart Reconciliation Engine", description: "Match books with GSTR-2A/2B in real-time and auto-suggest corrections." },
@@ -40,14 +40,14 @@ const ModulesList = () => {
       ]
     },
     // Module D - IMS Tool
-    {
-      title: "IMS Tool (Invoice Management System) – Bulk action, zero tension!",
-      features: [
-        { name: "Centralised Invoice Repository", description: "Manage and retrieve all your sales/purchase invoices from one place." },
-        { name: "Smart Search & Filters", description: "Locate any invoice instantly with dynamic filters and keyword search." },
-        { name: "Excel Based Inputs", description: "Support for bulk inputs using Excel, allowing quick import of invoice actions." }
-      ]
-    }
+    // {
+    //   title: "IMS Tool (Invoice Management System) – Bulk action, zero tension!",
+    //   features: [
+    //     { name: "Centralised Invoice Repository", description: "Manage and retrieve all your sales/purchase invoices from one place." },
+    //     { name: "Smart Search & Filters", description: "Locate any invoice instantly with dynamic filters and keyword search." },
+    //     { name: "Excel Based Inputs", description: "Support for bulk inputs using Excel, allowing quick import of invoice actions." }
+    //   ]
+    // }
   ];
 
   return (

@@ -1,8 +1,8 @@
 import React from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 
-import NavTop from './Components/Navtop';
-import SideNav from './Components/Sidebar';
+import NavTop from './components/Navtop';
+import SideNav from './components/Sidebar';
 
 function Layout() {
   const location = useLocation();

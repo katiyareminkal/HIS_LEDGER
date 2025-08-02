@@ -4,8 +4,8 @@ import { db,storage,ref,uploadBytesResumable,auth } from '../../Firebase/firebas
 import { query, where, getDocs, collection, writeBatch, doc } from "firebase/firestore";
 
 const DataInput = () => {
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+    const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
@@ -29,139 +29,212 @@ const DataInput = () => {
     return existingDocIds;
   }
 
+//change this function for multiple items for billable items more than 1 
+const handleFileUpload = async () => {
+  if (!file) {
+    alert("Please select a file to upload.");
+    return;
+  }
+  setUploading(true);
 
-  const handleFileUpload = async () => {
-    if (!file) {
-      alert("Please select a file to upload.");
+  try {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      alert("User not logged in.");
+      setUploading(false);
       return;
     }
-    setUploading(true); // Start loader
 
-    try {
+    const uid = currentUser.uid;
+    const fileName = `${Date.now()}_${file.name}`;
+    const storageRef = ref(storage, `uploads/${uid}/${fileName}`);
+    const uploadTask = uploadBytesResumable(storageRef, file);
 
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        alert("User not logged in.");
+    uploadTask.on(
+      "state_changed",
+      (snapshot) => {
+        const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+        console.log(`File Upload Progress: ${progress.toFixed(2)}%`);
+      },
+      (error) => {
+        console.error("Storage upload error:", error);
+        alert(`Storage upload error: ${error.message}`);
         setUploading(false);
-        return;
-      }
-  
-      const uid = currentUser.uid;
-      const fileName = `${Date.now()}_${file.name}`;
-      const storageRef = ref(storage, `uploads/${uid}/${fileName}`);
-      
-      // Upload the file to Firebase Storage (no URL saving in Firestore)
-      const uploadTask = uploadBytesResumable(storageRef, file);
-  
-      uploadTask.on('state_changed', 
-        (snapshot) => {
-          // Optional: Track progress here
-          const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-          console.log(`File Upload Progress: ${progress.toFixed(2)}%`);
-        }, 
-        (error) => {
-          console.error("Storage upload error:", error);
-          alert(`Storage upload error: ${error.message}`);
-          setUploading(false);
-        }, 
-        async () => {
-          console.log("File successfully uploaded to Storage.");
-      const reader = new FileReader();
+      },
+      async () => {
+        console.log("File successfully uploaded to Storage.");
+        const reader = new FileReader();
 
-      reader.onload = async (e) => {
-        const data = new Uint8Array(e.target.result);
-        const workbook = XLSX.read(data, { type: "array" });
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 0, defval: null });
+        reader.onload = async (e) => {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: "array" });
+          const sheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 0, defval: null });
 
-        console.log(`Uploading from sheet: ${sheetName}`);
-        console.log(`Total rows found: ${jsonData.length}`);
+          // Fetch special discount master
+          const specialDiscountSnap = await getDocs(collection(db, "specialDiscountMaster"));
+          const priceMap = {};
+          specialDiscountSnap.forEach((doc) => {
+            const item = doc.data();
+            const cleanName = item["Name"]?.trim().toLowerCase();
+            const unitPrice = parseFloat(item["Unit Price"]);
+            if (cleanName && !isNaN(unitPrice)) {
+              priceMap[cleanName] = unitPrice;
+            }
+          });
 
-        const visitIdCounters = {};
-        const allVisitIds = jsonData.map(row => row["Visit ID"]).filter(Boolean);
-        const uniqueVisitIds = [...new Set(allVisitIds)];
-        const existingDocIds = await fetchExistingDocIds(uniqueVisitIds);
+          const visitIdCounters = {};
+          const allVisitIds = jsonData.map(row => row["Visit ID"]).filter(Boolean);
+          const uniqueVisitIds = [...new Set(allVisitIds)];
+          const existingDocIds = await fetchExistingDocIds(uniqueVisitIds);
 
-        let uploadCount = 0;
-        let skipCount = 0;
-        let repCount = 0;
-        let missingVisitIdCount = 0;
+          let uploadCount = 0, skipCount = 0, repCount = 0, missingVisitIdCount = 0;
+          const BATCH_SIZE = 500;
+          const chunks = [];
+          for (let i = 0; i < jsonData.length; i += BATCH_SIZE) {
+            chunks.push(jsonData.slice(i, i + BATCH_SIZE));
+          }
 
-        // Split data into parallel batches
-        const BATCH_SIZE = 500;
-        const chunks = [];
-        for (let i = 0; i < jsonData.length; i += BATCH_SIZE) {
-          chunks.push(jsonData.slice(i, i + BATCH_SIZE));
-        }
-
-        // Parallel processing of batches
-        await Promise.all(
-          chunks.map(async (chunk) => {
+          await Promise.all(chunks.map(async (chunk) => {
             const batch = writeBatch(db);
 
-            for (const [index, row] of chunk.entries()) {
+            for (const row of chunk) {
               const visitId = row["Visit ID"];
-
               if (!visitId) {
                 console.warn(`⚠️ Skipping row (no Visit ID). Row:`, row);
                 missingVisitIdCount++;
                 continue;
               }
 
-              visitIdCounters[visitId] = (visitIdCounters[visitId] || 0) + 1;
+              const originalItems = row["Billable Items"]?.split(",").map(s => s.trim()).filter(Boolean) || [];
 
-              let docId = visitId;
-              let docType = "visit";
+              // === SINGLE ITEM ROW ===
+              if (originalItems.length <= 1) {
+                const docId = visitIdCounters[visitId]
+                  ? `Rep_${visitId}_${visitIdCounters[visitId]++}`
+                  : (visitIdCounters[visitId] = 1, visitId);
 
-              if (visitIdCounters[visitId] > 1) {
-                docId = `Rep_${visitId}_${visitIdCounters[visitId] - 1}`;
-                docType = "rep_visit";
-                repCount++;
-              }
+                if (existingDocIds.has(docId)) {
+                  skipCount++;
+                  continue;
+                }
 
-              if (existingDocIds.has(docId)) {
-                //console.log(`Skipping existing doc: ${docId}`);
-                skipCount++;
+                const docRef = doc(db, "uploads", docId);
+                batch.set(docRef, {
+                  ...row,
+                  uploadedAt: new Date().toISOString(),
+                  originalVisitId: visitId,
+                  docType: visitIdCounters[visitId] > 1 ? "rep_visit" : "visit"
+                });
+                uploadCount++;
                 continue;
               }
 
-              const docRef = doc(db, "uploads", docId);
-              batch.set(docRef, {
+              // === MULTI-ITEM ROW ===
+              let rawDocId;
+              let repIndex = 0;
+              if (visitIdCounters[visitId]) {
+                repIndex = visitIdCounters[visitId]++;
+                rawDocId = `Rep_${visitId}_${repIndex}`;
+              } else {
+                visitIdCounters[visitId] = 1;
+                rawDocId = visitId;
+              }
+
+              // Save raw upload
+              const originalRef = doc(db, "rawUploads", rawDocId);
+              batch.set(originalRef, {
                 ...row,
                 uploadedAt: new Date().toISOString(),
                 originalVisitId: visitId,
-                docType: docType
+                docType: "split_source"
               });
 
-              uploadCount++;
+              const totalDiscount = Number(row["Total Discount Amount"]) || 0;
+              let matchedPrices = [], unmatchedItems = [];
+
+              originalItems.forEach(item => {
+                const lookupKey = item.trim().toLowerCase();
+                if (priceMap[lookupKey] !== undefined) {
+                  matchedPrices.push({ item, price: priceMap[lookupKey] });
+                } else {
+                  unmatchedItems.push(item);
+                }
+              });
+
+              const totalMatchedPrice = matchedPrices.reduce((sum, p) => sum + p.price, 0);
+              const totalPrice = Number(row["Total Price"]) || totalMatchedPrice;
+              const remainingPrice = totalPrice - totalMatchedPrice;
+
+              let finalItems = [...matchedPrices];
+              if (unmatchedItems.length > 0) {
+                const fallbackPrice = remainingPrice > 0 ? (remainingPrice / unmatchedItems.length) : 0;
+                unmatchedItems.forEach(item => {
+                  finalItems.push({ item, price: parseFloat(fallbackPrice.toFixed(2)) });
+                });
+              }
+
+              const finalTotalPrice = finalItems.reduce((sum, i) => sum + i.price, 0);
+
+              finalItems.forEach((entry, index) => {
+                const priceRatio = entry.price / finalTotalPrice;
+                const discount = parseFloat((totalDiscount * priceRatio).toFixed(2));
+                const net = parseFloat((entry.price - discount).toFixed(2));
+                const suffix = String.fromCharCode(65 + index); // A, B, C...
+
+                let docId;
+                if (repIndex > 0) {
+                  docId = `Rep_${visitId}_${repIndex}_${suffix}`;
+                } else {
+                  docId = `${visitId}_${suffix}`;
+                }
+
+                if (existingDocIds.has(docId)) {
+                  skipCount++;
+                  return;
+                }
+
+                const docRef = doc(db, "uploads", docId);
+                const newRow = {
+                  ...row,
+                  "Visit ID": docId,
+                  "Billable Items": entry.item,
+                  "# billable items": 1,
+                  "Total Price": parseFloat(entry.price.toFixed(2)),
+                  "Total Discount Amount": discount,
+                  "Total Net Price": net,
+                  uploadedAt: new Date().toISOString(),
+                  originalVisitId: visitId,
+                  docType: repIndex > 0 ? "rep_split" : "split"
+                };
+
+                batch.set(docRef, newRow);
+                uploadCount++;
+              });
             }
 
             await batch.commit();
-            console.log(`Committed batch of ${chunk.length}`);
-          })
-        );
+            console.log(`✅ Committed batch of ${chunk.length}`);
+          }));
 
-        const totalVisitIds = Object.keys(visitIdCounters).length;
+          console.log(
+            `✅ Upload Complete!\n` +
+            `Uploaded: ${uploadCount}\n` +
+            `Skipped (already in DB): ${skipCount}\n` +
+            `Repeated Visit IDs: ${repCount}\n` +
+            `Missing Visit IDs: ${missingVisitIdCount}`
+          );
+          setUploading(false);
+        };
 
-        console.log(
-          `✅ Upload Complete!\n` +
-          `Unique Visit IDs: ${totalVisitIds}\n` +
-          `Repeated Visit IDs: ${repCount}\n` +
-          `Uploaded: ${uploadCount}\n` +
-          `Skipped (already in DB): ${skipCount}\n` +
-          `Skipped (missing Visit ID): ${missingVisitIdCount}`
-        );
-        setUploading(false);
-      };
+        reader.onerror = () => {
+          alert("Failed to read file.");
+          setUploading(false);
+        };
 
-      reader.onerror = () => {
-        alert("Failed to read file.");
-        setUploading(false);
-      };
-
-      reader.readAsArrayBuffer(file);
-    }
+        reader.readAsArrayBuffer(file);
+      }
     );
   } catch (error) {
     console.error("Upload error:", error);
@@ -169,6 +242,8 @@ const DataInput = () => {
     setUploading(false);
   }
 };
+
+
 
   const handleDownload = () => {
     alert(`Downloading ${selectedMonth}/${selectedYear} data...`);
@@ -181,32 +256,28 @@ const DataInput = () => {
         <h1 className="text-2xl font-bold text-gray-800">Data Input</h1>
 
         <div className="flex items-center gap-4">
-          <select
-            value={selectedYear}
-            onChange={(e) => setSelectedYear(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
-          >
-            {Array.from({ length: new Date().getFullYear() - 2020 + 1 }, (_, i) => {
-              const year = 2020 + i;
-              return <option key={year} value={year}>{year}</option>;
-            })}
-          </select>
+      {/* Start Date */}
+      <div className="flex flex-col">
+        <label className="text-sm text-gray-600 mb-1">Start Date</label>
+        <input
+          type="date"
+          value={startDate}
+          onChange={(e) => setStartDate(e.target.value)}
+          className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
+        />
+      </div>
 
-          <select
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
-          >
-            {[
-              'January', 'February', 'March', 'April', 'May', 'June',
-              'July', 'August', 'September', 'October', 'November', 'December'
-            ].map((month, index) => (
-              <option key={index} value={index + 1}>
-                {month}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* End Date */}
+      <div className="flex flex-col">
+        <label className="text-sm text-gray-600 mb-1">End Date</label>
+        <input
+          type="date"
+          value={endDate}
+          onChange={(e) => setEndDate(e.target.value)}
+          className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring focus:ring-blue-500"
+        />
+      </div>
+    </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

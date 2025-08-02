@@ -20,6 +20,10 @@ const UserMaintenance = () => {
     'Reference Tables',
     'RRCP Engine',
     'Payment Management',
+    'Approve',
+    'Payment Confirmation',
+    'Final Check',
+    'Remarked Doctors',
     'Reports',
     'Contact Us',
   ];

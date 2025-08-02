@@ -56,33 +56,33 @@ export const LoginPage = () => {
         <>
             <div className="flex h-screen w-screen ">
                 {/* Left Part */}
-                <div className="w-[60vw] h-full bg-gray-500 p-5 flex flex-col justify-between text-white">
-                    {/* Logo and Heading */}
-                    <div className="flex gap-6 items-center">
-                        <img
-                            src="/images/AcctAbility_transparent.png"
-                            alt="AcctAbility Logo"
-                            className="w-[16vw] h-auto"
-                        />
-                        <div className="flex flex-col justify-center">
-                            <h1 className="text-4xl font-bold">AcctAbility</h1>
-                            <span className="text-yellow-300 text-2xl font-medium">
-                                Automate the Boring.
-                            </span>
-                            <span className="text-yellow-300 text-2xl font-medium">
-                                Amplify the Smart.
-                            </span>
-                        </div>
-                    </div>
+                <div className="w-[60vw] h-full bg-gray-500 p-5 flex flex-col justify-center items-center text-white">
+  {/* Logo and Heading */}
+  <div className="text-center mb-10">
+    {/* Optional logo */}
+    {/* <img
+      src="/images/AcctAbility_transparent.png"
+      alt="AcctAbility Logo"
+      className="w-[16vw] h-auto mx-auto"
+    /> */}
+    <h1 className="text-4xl font-bold">AcctAbility</h1>
+    <span className="text-yellow-300 text-2xl font-medium block">
+      Automate the Boring.
+    </span>
+    <span className="text-yellow-300 text-2xl font-medium block">
+      Amplify the Smart.
+    </span>
+  </div>
 
-                    {/* Tagline */}
-                    <div className="mt-10 ml-20">
-                        <div className="text-white text-3xl font-semibold">
-                            Make your compliances fantastic!
-                        </div>
-                        <TextCarousel />
-                    </div>
-                </div>
+  {/* Tagline */}
+  <div className="text-center">
+    <div className="text-white text-3xl font-semibold mb-4">
+      Make your compliances fantastic!
+    </div>
+    <TextCarousel />
+  </div>
+</div>
+
 
                 {/* Right Part */}
                 <div className="w-[40vw] h-full bg-gray-100 flex items-center justify-center p-6">
