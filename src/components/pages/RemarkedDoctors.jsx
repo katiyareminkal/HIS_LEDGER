@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { collection, getDocs, doc, updateDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, updateDoc, getDoc } from 'firebase/firestore';
 import {  auth,db } from '../../Firebase/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 
@@ -36,30 +36,41 @@ const DoctorConfirmationPage = () => {
  
 
   useEffect(() => {
-    const fetchData = async () => {
-      const snapshot = await getDocs(collection(db, 'matched'));
+  const fetchData = async () => {
+    try {
+      const snapshot = await getDocs(collection(db, 'uploads'));
       const data = snapshot.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter(item => item.doctorConfirmed === false && item.doctorRemarks
-);
+        .filter(item =>
+          item.processStatus === 'matched' &&
+          item.doctorConfirmed === false &&
+          !!item.doctorRemarks // ensure remarks is not empty/null/undefined
+        );
 
       setDoctorData(data);
+    } catch (error) {
+      console.error('Error fetching doctor data:', error);
+    } finally {
       setLoading(false);
-    };
+    }
+  };
 
-    fetchData();
-  }, []);
+  fetchData();
+}, []);
+
 
   const handleDoctorConfirm = async (id) => {
-    const confirmedAt = new Date().toISOString();
-    const confirmedBy = currentUser?.email || 'Unknown';
+  const confirmedAt = new Date();
+  const confirmedByName = currentUserInfo?.name || 'Unknown';
+  const confirmedByUid = currentUserInfo?.uid || 'Unknown';
 
-    const docRef = doc(db, 'matched', id);
+  try {
+    const docRef = doc(db, 'uploads', id);
     await updateDoc(docRef, {
       doctorConfirmed: true,
       doctorConfirmedAt: confirmedAt,
-      doctorConfirmedByUsername: currentUserInfo.name,
-       doctorConfirmedByUid: currentUserInfo.uid,
+      doctorConfirmedByUsername: confirmedByName,
+      doctorConfirmedByUid: confirmedByUid,
     });
 
     setDoctorData(prev =>
@@ -69,13 +80,17 @@ const DoctorConfirmationPage = () => {
               ...item,
               doctorConfirmed: true,
               doctorConfirmedAt: confirmedAt,
-              doctorConfirmedByUsername: currentUserInfo.name,
-       doctorConfirmedByUid: currentUserInfo.uid,
+              doctorConfirmedByUsername: confirmedByName,
+              doctorConfirmedByUid: confirmedByUid,
             }
           : item
       )
     );
-  };
+  } catch (error) {
+    console.error('Error confirming doctor:', error);
+  }
+};
+
 
   if (loading) return <div className="p-4">Loading...</div>;
 

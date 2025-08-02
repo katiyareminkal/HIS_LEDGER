@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
-import { db, storage, ref, uploadBytesResumable } from '../../Firebase/firebase';
-import { writeBatch, doc, getDoc, getDocs, collection } from 'firebase/firestore';
+import { db, storage, ref, uploadBytesResumable , auth} from '../../Firebase/firebase';
+import { writeBatch, doc, getDoc, getDocs, collection, updateDoc, addDoc , setDoc } from 'firebase/firestore';
 import { getDownloadURL } from 'firebase/storage'; // Use directly from firebase/storage
+import { onAuthStateChanged } from 'firebase/auth';
 
 const ReferenceTables = () => {
   const [file, setFile] = useState(null);
@@ -10,6 +11,115 @@ const ReferenceTables = () => {
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeTab, setActiveTab] = useState('specialDiscount');
   const [editableData, setEditableData] = useState([]);
+  const [columnKeys, setColumnKeys] = useState([]);
+  const [userRole, setUserRole] = useState("Accountant"); // or "data-mapper"
+  const [editingRowId, setEditingRowId] = useState(null);
+  const [filters, setFilters] = useState({});
+const [filterDropdownOpen, setFilterDropdownOpen] = useState(null);
+const [searchText, setSearchText] = useState('');
+
+
+const filteredData = editableData.filter((row) =>
+  Object.entries(filters).every(([key, selectedValues]) =>
+    selectedValues.length === 0 || selectedValues.includes(row[key])
+  )
+);
+
+
+
+  useEffect(() => {
+  const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    if (!user) return;
+
+    try {
+      const userRef = doc(db, 'users', user.uid);
+      const userSnap = await getDoc(userRef);
+
+      if (userSnap.exists()) {
+        const data = userSnap.data();
+        setUserRole(data.role);  // Set user's role
+      } else {
+        console.warn('User document not found.');
+      }
+    } catch (error) {
+      console.error('Error fetching user:', error);
+    }
+  });
+
+  return () => unsubscribe(); // Cleanup
+}, []);
+
+
+
+  const fixedSpecialDiscountColumns = [
+  'Sr. No',
+  'UniqueId',
+  'Modalties',
+  'Name',
+  'Unit Price',
+  'MAXIMUM S. DISCOUNT PRICE ',
+  'Group A (NO S. DISCOUNT FULL BILLING)',
+  'Group B (NO S. DISCOUNT - MINIMUM DISCOUNT)',
+  'Group C (NO S. DISCOUNT - MAXIMUM DISCOUNT)',
+  'Group D (MINIMUM S. DISCOUNT )',
+  'Group E (MODERATE S. DISCOUNT )',
+  'Group G ',
+  'Group F (MAXIMUM S. DISCOUNT)',
+  'Group NEL',
+  'Exception',
+];
+
+const fixedDoctorColumns = [
+  'LOCATION',
+  'UniqueId',
+  'DR.NAME  ',
+  'DR. NAME CODE',
+  'HOSPITAL NAME ',
+  'DEGREE ',
+  'CONTACT NO',
+  'OLD PRO',
+  'PRESENT PRO ',
+  'INCENTIVE GROUP ',
+  'CONVERSION INCENTIVE GROUP',
+  'INCENTIVE CYCLE',
+  'CONFIRMATION',
+  'VERIFIED',
+  'TARGET INVESTIGATION ',
+];
+
+
+
+useEffect(() => {
+  if (editableData?.length > 0) {
+    const allKeys = new Set();
+
+    editableData.forEach((row) => {
+      Object.keys(row).forEach((key) => {
+        if (key !== 'id' && !key.endsWith('_new')) {
+          allKeys.add(key);
+        }
+      });
+    });
+
+    const activeFixedOrder =
+      activeTab === 'specialDiscount'
+        ? fixedSpecialDiscountColumns
+        : activeTab === 'doctorMaster'
+        ? fixedDoctorColumns
+        : [];
+
+    const dynamicKeys = Array.from(allKeys).filter(
+      key => !activeFixedOrder.includes(key)
+    );
+
+    const fullColumnOrder = [...activeFixedOrder, ...dynamicKeys];
+
+    setColumnKeys(fullColumnOrder);
+  }
+}, [editableData, activeTab]);
+
+
+
 
 
 
@@ -31,10 +141,7 @@ const ReferenceTables = () => {
   };
 
 
-  const sanitizeDocId = (id) => {
-    return id ? id.replace(/[^a-zA-Z0-9]/g, '_') : 'unknown';
-  };
-
+  
 
   const handleUpload = async () => {
     if (!file) {
@@ -388,16 +495,31 @@ const ReferenceTables = () => {
     }
   };
 
-  const handleStandaloneChanges = async () => {
-  let collectionName = '';
-  if (activeTab === 'specialDiscount') collectionName = 'specialDiscountMaster';
-  else if (activeTab === 'doctorMaster') collectionName = 'DoctorMaster';
-  else if (activeTab === 'pro') collectionName = 'PRO';
 
-  const snapshot = await getDocs(collection(db, collectionName));
-  const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-  setEditableData(data);  // state variable to store editable table
-};
+
+useEffect(() => {
+  const fetchData = async () => {
+    const collectionMap = {
+      specialDiscount: 'specialDiscountMaster',
+      doctorMaster: 'DoctorMaster',
+      pro: 'PRO',
+    };
+    const collectionName = collectionMap[activeTab];
+
+    if (!collectionName) return;
+
+    try {
+      const snapshot = await getDocs(collection(db, collectionName));
+      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setEditableData(data);
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    }
+  };
+
+  fetchData();
+}, [activeTab]);
+
 
 const handleFieldChange = (rowIndex, key, value) => {
   setEditableData(prev => {
@@ -412,206 +534,399 @@ const handleFieldChange = (rowIndex, key, value) => {
 };
 
 const handleSaveChange = async (row) => {
+  // Map active tab to correct collection name
+  const collectionMap = {
+    specialDiscount: 'specialDiscountMaster',
+    doctorMaster: 'DoctorMaster',
+    pro: 'PRO',
+  };
+
+  const collectionName = collectionMap[activeTab];
+
+  if (!collectionName) {
+    alert('Invalid collection for saving changes');
+    return;
+  }
+
   const ref = doc(db, collectionName, row.id);
   const updatePayload = {};
-  
-  Object.keys(row).forEach(key => {
+
+  Object.keys(row).forEach((key) => {
     if (key.endsWith('_new')) {
       updatePayload[key] = row[key];
     }
   });
 
-  if (Object.keys(updatePayload).length === 0) return alert('No changes to save.');
+  if (Object.keys(updatePayload).length === 0) {
+    alert('No changes to save.');
+    return;
+  }
 
   updatePayload.require_approval = true;
-  await updateDoc(ref, updatePayload);
-  alert('Changes saved for approval.');
+
+  try {
+    await updateDoc(ref, updatePayload);
+    alert('✅ Changes saved for approval.');
+  } catch (error) {
+    console.error('Error saving changes:', error);
+    alert('❌ Failed to save changes.');
+  }
 };
 
-console.log("editable data", editableData)
+const handleAddNewRow = async (row) => {
+  const collectionMap = {
+    specialDiscount: 'specialDiscountMaster',
+    doctorMaster: 'DoctorMaster',
+    pro: 'PRO',
+  };
+
+  const collectionName = collectionMap[activeTab];
+  if (!collectionName) {
+    alert('Invalid collection for adding new row');
+    return;
+  }
+
+  const payload = {};
+  let customId = null;
+
+  Object.keys(row).forEach((key) => {
+    if (key.endsWith('_new')) {
+      const baseKey = key.replace('_new', '');
+      const value = row[key];
+
+      payload[baseKey] = value;
+
+      // If this key is the ID field, store it for use
+      if (baseKey.toLowerCase() === 'id' || baseKey.toLowerCase().includes('uniqueid')) {
+        customId = value?.trim();
+      }
+    }
+  });
+
+  if (!customId) {
+    alert('Please provide a Unique ID (e.g., id_new or UniqueId_new) for the new row.');
+    return;
+  }
+
+  if (Object.keys(payload).length === 0) {
+    alert('Please enter values before adding.');
+    return;
+  }
+
+  payload.require_approval = true;
+
+  try {
+    const docRef = doc(db, collectionName, customId);
+    const docSnapshot = await getDoc(docRef);
+if (docSnapshot.exists()) {
+  alert('❌ A document with this ID already exists.');
+  return;
+}
+
+    await setDoc(docRef, payload);
+
+    alert('✅ New row added for approval.');
+    setEditableData((prev) => prev.filter((r) => r.id !== row.id));
+    setEditingRowId(null);
+  } catch (error) {
+    console.error('Error adding new row:', error);
+    alert('❌ Failed to add new row.');
+  }
+};
+
+const getUniqueValues = (key) => {
+  const values = editableData.map((row) => row[key]).filter(Boolean);
+  return [...new Set(values)];
+};
+
 
 
   return (
     <div className="w-full px-6 py-6">
       <h2 className="text-2xl font-semibold mb-6">Reference Tables</h2>
 
-      <div className="flex flex-wrap lg:flex-nowrap gap-6 mb-8">
-        {/* Upload Master Data */}
-        <div className="bg-white rounded-xl shadow-md p-6 w-full lg:w-1/2">
-          <h3 className="text-xl font-semibold mb-4">Upload Master Data</h3>
-          <p className="text-sm text-gray-600 mb-4">
-            {file ? file.name : 'No master file chosen'}
-          </p>
-
-          {/* Row with Choose + Upload Buttons */}
-          <div className="flex gap-2 mt-10">
-            <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
-              Choose File
-              <input type="file" onChange={handleFileChange} accept=".xlsx,.xls" className="hidden" />
-            </label>
-            <button onClick={handleUpload} className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]">
-              Upload  File
-            </button>
-          </div>
-
-          {/* Download Button Below */}
-          <div className="mt-4">
-            <button onClick={handleDownload} className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full">
-              Download Master
-            </button>
-          </div>
-        </div>
-
-
-        {/* Upload PRO Data */}
-        <div className="bg-white rounded-xl shadow-md p-6 w-full lg:w-1/2">
-          <h3 className="text-xl font-semibold mb-4">Upload PRO Data</h3>
-          <p className="text-sm text-gray-600 mb-4">
-            {proFile ? proFile.name : 'No PRO file chosen'}
-          </p>
-          <div className="flex  gap-2 mt-10">
-            <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
-              Choose  File
-              <input type="file" onChange={handleProFileChange} accept=".xlsx,.xls" className="hidden" />
-            </label>
-            <button onClick={handleProUpload} className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]">
-              Upload PRO
-            </button>
-          </div>
-          <div className="mt-4">
-            <button onClick={handleProDownload} className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full">
-              Download PRO
-            </button>
-          </div>
-        </div>
-
-
-
+      {(userRole === 'Data Mapper' || userRole === 'Admin') && (
+  <div className="flex flex-wrap lg:flex-nowrap gap-6 mb-8">
+    {/* Upload Master Data */}
+    <div className="bg-white rounded-xl shadow-md p-6 w-full lg:w-1/2">
+      <h3 className="text-xl font-semibold mb-4">Upload Master Data</h3>
+      <p className="text-sm text-gray-600 mb-4">
+        {file ? file.name : 'No master file chosen'}
+      </p>
+      <div className="flex gap-2 mt-10">
+        <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
+          Choose File
+          <input type="file" onChange={handleFileChange} accept=".xlsx,.xls" className="hidden" />
+        </label>
+        <button onClick={handleUpload} className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]">
+          Upload File
+        </button>
       </div>
+      <div className="mt-4">
+        <button onClick={handleDownload} className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full">
+          Download Master
+        </button>
+      </div>
+    </div>
+
+    {/* Upload PRO Data */}
+    <div className="bg-white rounded-xl shadow-md p-6 w-full lg:w-1/2">
+      <h3 className="text-xl font-semibold mb-4">Upload PRO Data</h3>
+      <p className="text-sm text-gray-600 mb-4">
+        {proFile ? proFile.name : 'No PRO file chosen'}
+      </p>
+      <div className="flex gap-2 mt-10">
+        <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
+          Choose File
+          <input type="file" onChange={handleProFileChange} accept=".xlsx,.xls" className="hidden" />
+        </label>
+        <button onClick={handleProUpload} className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]">
+          Upload PRO
+        </button>
+      </div>
+      <div className="mt-4">
+        <button onClick={handleProDownload} className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full">
+          Download PRO
+        </button>
+      </div>
+    </div>
+  </div>
+)}
 
 
 
-      {uploadStatus && (
-        <div className={`mt-4 ${uploadStatus.includes('Error') ? 'text-red-500' : 'text-green-500'}`}>
-          {uploadStatus}
-        </div>
-      )}
+
+      {(userRole === 'Data Mapper' || userRole === 'Admin') && uploadStatus && (
+  <p className="text-sm text-blue-600 font-medium mb-2">{uploadStatus}</p>
+)}
+
 
       {/* Tabs */}
-      <div className="flex justify-start space-x-4 border-b-2 border-gray-300 mb-4">
-        <button
-          onClick={() => setActiveTab('specialDiscount')}
-          className={`px-4 py-2 font-semibold ${activeTab === 'specialDiscount'
-              ? 'border-b-4 border-black text-black'
-              : 'text-gray-500 hover:text-black'
-            }`}
-        >
-          Special Discount Master
-        </button>
-        <button
-          onClick={() => setActiveTab('doctorMaster')}
-          className={`px-4 py-2 font-semibold ${activeTab === 'doctorMaster'
-              ? 'border-b-4 border-black text-black'
-              : 'text-gray-500 hover:text-black'
-            }`}
-        >
-          Doctor Master
-        </button>
-        <button
-          onClick={() => setActiveTab('pro')}
-          className={`px-4 py-2 font-semibold ${activeTab === 'pro'
-              ? 'border-b-4 border-black text-black'
-              : 'text-gray-500 hover:text-black'
-            }`}
-        >
-          PRO
-        </button>
-      </div>
+      {(userRole === 'Admin' || userRole === 'Accountant') && (
+   <div className="flex justify-start space-x-4 border-b-2 border-gray-300 mb-4">
+    <button
+     onClick={() => {
+      setEditingRowId(null);
+      setEditableData([]);
+      setActiveTab('specialDiscount');
+    }}
+      className={`px-4 py-2 font-semibold ${activeTab === 'specialDiscount'
+      ? 'border-b-4 border-black text-black'
+      : 'text-gray-500 hover:text-black'
+    }`}
+    >
+      Special Discount
+    </button>
+    <button
+      onClick={() => {
+        setEditingRowId(null);
+      setEditableData([]);
+      setActiveTab('doctorMaster');
+    }}
+      className={`px-4 py-2 font-semibold ${activeTab === 'doctorMaster'
+      ? 'border-b-4 border-black text-black'
+      : 'text-gray-500 hover:text-black'
+    }`}
+    >
+      Doctor Master
+    </button>
+    <button
+    onClick={() => {
+      setEditingRowId(null);
+      setEditableData([]);
+      setActiveTab('pro');
+    }}
+    className={`px-4 py-2 font-semibold ${activeTab === 'pro'
+      ? 'border-b-4 border-black text-black'
+      : 'text-gray-500 hover:text-black'
+    }`}
+  >
+    PRO
+  </button>
+  </div>
+)}
 
 
-      <div className="bg-gray-200 rounded-lg p-4 min-h-[300px] shadow-inner mt-8">
-        {activeTab === 'specialDiscount' && (
-          <div className="space-y-4">
-            
-            <div className="flex justify-center gap-4">
-              <button onClick={handleStandaloneChanges} className="bg-black text-white px-4 py-2 rounded hover:bg-gray-700">Standalone Changes</button>
-              <button className="bg-gray-700 text-white px-4 py-2 rounded hover:bg-black">Add New Row</button>
-            </div>
-          </div>
-        )}
 
-        {activeTab === 'doctorMaster' && (
-          <div className="space-y-4">
-            
-            <div className="flex justify-center gap-4">
-              <button onClick={handleStandaloneChanges} className="bg-black text-white px-4 py-2 rounded hover:bg-gray-700">Standalone Changes</button>
-              <button className="bg-gray-700 text-white px-4 py-2 rounded hover:bg-black">Add New Row</button>
-            </div>
-          </div>
-        )}
 
-        {activeTab === 'pro' && (
-          <div className="space-y-4">
-           
-            <div className="flex justify-center gap-4">
-              <button onClick={handleStandaloneChanges} className="bg-black text-white px-4 py-2 rounded hover:bg-gray-700">Standalone Changes</button>
-              <button className="bg-gray-700 text-white px-4 py-2 rounded hover:bg-black">Add New Row</button>
-            </div>
-          </div>
-        )}
+      
 
-         {editableData?.length > 0 && (() => {
-  // Step 1: Get consistent column headers (excluding 'id')
-  const columnKeys = Array.from(
-    new Set(
-      editableData.flatMap(row =>
-        Object.keys(row).filter(key => key !== 'id' && !key.endsWith('_new'))
-      )
-    )
-  );
+        {(userRole === 'Accountant' || userRole === 'Admin') && editableData?.length > 0 && (
+          <div className="bg-gray-200 rounded-lg p-4 min-h-[300px] shadow-inner mt-8">
+            <button
+  onClick={() => {
+    const newRow = { id: `new_row_${Date.now()}` };
+    columnKeys.forEach((key) => {
+      newRow[`${key}_new`] = '';
+    });
+    setEditableData((prev) => [newRow, ...prev]);
+    setEditingRowId(newRow.id);
+  }}
+  className="mb-4 bg-black text-white px-4 py-2 rounded justify-end hover:bg-blue-700"
+>
+  + Add New Row
+</button>
 
-  return (
-    <div className="overflow-auto mt-4">
-      <table className="min-w-full text-sm text-left border border-gray-300">
-        <thead>
-          <tr className="bg-gray-300">
-            {columnKeys.map((key) => (
-              <th key={key} className="px-4 py-2 border border-gray-300 whitespace-nowrap">
-                {key}
-              </th>
-            ))}
-            <th className="px-4 py-2 border border-gray-300">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {editableData.map((row, rowIndex) => (
-            <tr key={row.id} className="even:bg-gray-100">
-              {columnKeys.map((key) => (
-                <td key={key} className="px-2 py-1 border border-gray-300">
-                  <input
-                    type="text"
-                    className="w-full border px-2 py-1 rounded bg-white"
-                    value={String(row[`${key}_new`] ?? row[key] ?? '')}
-                    onChange={(e) => handleFieldChange(rowIndex, key, e.target.value)}
-                  />
-                </td>
-              ))}
-              <td className="px-2 py-1 border border-gray-300 text-center">
-                <button
-                  onClick={() => handleSaveChange(row)}
-                  className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded"
-                >
-                  Save
-                </button>
-              </td>
-            </tr>
+  <div className="overflow-auto mt-4">
+    <table className="min-w-full text-sm text-left border border-gray-300">
+      <thead>
+        <tr className="bg-gray-300">
+          {columnKeys.map((key) => (
+            <th key={key} className="relative px-4 py-2 border border-gray-300 whitespace-nowrap">
+  <div className="flex items-center justify-between w-full">
+  <span>{key}</span>
+  <button onClick={() => setFilterDropdownOpen(key)} className="ml-auto">
+    <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L15 14.414V19a1 1 0 01-1.447.894l-4-2A1 1 0 019 17v-2.586L3.293 6.707A1 1 0 013 6V4z" />
+    </svg>
+  </button>
+</div>
+
+
+  {/* Filter dropdown */}
+  {filterDropdownOpen === key && (
+  <div className="fixed inset-0 bg-black bg-opacity-40 z-40 flex items-center justify-center">
+    <div className="relative bg-white border shadow-lg p-4 w-[320px] max-h-[80vh] overflow-y-auto rounded-xl z-50">
+      {/* Close Button */}
+      <button
+        className="absolute top-2 right-2 text-gray-500 hover:text-red-600 text-2xl p-1"
+        onClick={() => setFilterDropdownOpen(null)}
+      >
+        &times;
+      </button>
+
+      {/* Header */}
+      <div className="font-semibold text-lg mb-2">Filter by {key}</div>
+
+      {/* Search Input */}
+      <input
+        type="text"
+        placeholder="Search..."
+        className="border w-full mb-3 px-2 py-1 text-sm rounded"
+        value={searchText}
+        onChange={(e) => setSearchText(e.target.value)}
+      />
+
+      {/* Select/Deselect All */}
+      <label className="block mb-2 text-sm font-medium">
+        <input
+          type="checkbox"
+          checked={filters[key]?.length === getUniqueValues(key).length}
+          onChange={(e) => {
+            setFilters((prev) => ({
+              ...prev,
+              [key]: e.target.checked ? getUniqueValues(key) : [],
+            }));
+          }}
+        />
+        <span className="ml-2">Select / Deselect All</span>
+      </label>
+
+      {/* Value List */}
+      <div className="max-h-48 overflow-y-auto border p-2 rounded">
+        {getUniqueValues(key)
+          .filter((val) =>
+            val?.toString().toLowerCase().includes(searchText.toLowerCase())
+          )
+          .map((val) => (
+            <label key={val} className="block text-sm mb-1">
+              <input
+                type="checkbox"
+                checked={filters[key]?.includes(val)}
+                onChange={(e) => {
+                  const current = new Set(filters[key] || []);
+                  if (e.target.checked) current.add(val);
+                  else current.delete(val);
+                  setFilters((prev) => ({
+                    ...prev,
+                    [key]: Array.from(current),
+                  }));
+                }}
+              />
+              <span className="ml-2">{val || '(Empty)'}</span>
+            </label>
           ))}
-        </tbody>
-      </table>
-    </div>
-  );
-})()}
       </div>
+
+      {/* Apply Button */}
+      <button
+        className="mt-4 bg-[#064d84] text-white px-4 py-1.5 rounded hover:bg-[#043c66] w-full text-sm"
+        onClick={() => setFilterDropdownOpen(null)}
+      >
+        Apply
+      </button>
+    </div>
+  </div>
+)}
+
+</th>
+
+          ))}
+          <th className="px-4 py-2 border border-gray-300">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+  {filteredData.map((row, rowIndex) => {
+    const isEditing = editingRowId === row.id;
+
+    return (
+      <tr key={row.id} className="even:bg-gray-100">
+        {columnKeys.map((key) => (
+          <td key={key} className="px-2 py-1 border border-gray-300">
+            {isEditing ? (
+              <input
+                type="text"
+                className="border px-2 py-1 rounded bg-white w-[200px]"
+                value={String(row[`${key}_new`] ?? row[key] ?? '')}
+                onChange={(e) => handleFieldChange(rowIndex, key, e.target.value)}
+              />
+            ) : (
+              <div className="w-[200px]  whitespace-normal">
+                {String(row[`${key}_new`] ?? row[key] ?? '')}
+              </div>
+            )}
+          </td>
+        ))}
+        <td className="px-2 py-1 border border-gray-300 text-center">
+  {row.id.startsWith('new_row_') ? (
+    <button
+      onClick={() => handleAddNewRow(row)}
+      className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
+    >
+      Add
+    </button>
+  ) : isEditing ? (
+    <button
+      onClick={() => {
+        handleSaveChange(row);
+        setEditingRowId(null);
+      }}
+      className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded"
+    >
+      Save
+    </button>
+  ) : (
+    <button
+      onClick={() => setEditingRowId(row.id)}
+      className="bg-gray-500 hover:bg-blue-700 text-white px-3 py-1 rounded"
+    >
+      Edit
+    </button>
+  )}
+</td>
+
+      </tr>
+    );
+  })}
+</tbody>
+
+    </table>
+  </div>
+  </div>
+)}
+
+
+      
 
     
 

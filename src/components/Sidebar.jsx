@@ -5,8 +5,8 @@ import { doc, getDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   Home, Users, FileText, Database,
-  Settings, DollarSign, BarChart2,
-  MessageCircle, Menu, ShieldCheck, Check, ListCheck
+  Settings, IndianRupee , BarChart2,
+  MessageCircle, Menu, ShieldCheck, Check, ListCheck, Bookmark
 } from 'lucide-react';
 
 
@@ -16,12 +16,12 @@ const menuItems = [
   { label: 'Data Input', path: '/data-input', icon: <Database size={18} /> },
   { label: 'Reference Tables', path: '/reference-tables', icon: <FileText size={18} /> },
   { label: 'RRCP Engine', path: '/rrcp-engine', icon: <Settings size={18} /> },
-  { label: 'Payment Management', path: '/payment-management', icon: <DollarSign size={18} /> },
+  { label: 'Payment Management', path: '/payment-management', icon: <IndianRupee size={18} /> },
   
   { label: 'Approve', path: '/approve', icon: <ShieldCheck size={18} /> },
   { label: 'Payment Confirmation', path: '/payment-confirmation', icon: <Check size={18} /> },
   { label: 'Final Check', path: '/final-check', icon: <ListCheck size={18} /> },
-  { label: 'Remarked Doctors', path: '/remarked-doctors', icon: <ListCheck size={18} /> },
+  { label: 'Remarked Doctors', path: '/remarked-doctors', icon: <Bookmark size={18}/>},
   { label: 'Reports', path: '/reports', icon: <BarChart2 size={18} /> },
   { label: 'Contact Us', path: '/contact-us', icon: <MessageCircle size={18} /> },
 ];

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   collection,
   query,
@@ -15,6 +15,7 @@ const PaymentConfirmation = () => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
+  const [selectedDate, setSelectedDate] = useState('');
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
     name: '',
@@ -45,10 +46,13 @@ const PaymentConfirmation = () => {
  const fetchMatchedPayments = async () => {
   try {
     const q = query(
-      collection(db, 'matched'),
+      collection(db, 'uploads'),
+      where('processedStatus', '==', 'matched'),
       where('paid approved', '==', true)
     );
+
     const snapshot = await getDocs(q);
+
     const rows = snapshot.docs
       .map(docSnap => ({
         id: docSnap.id,
@@ -66,10 +70,11 @@ const PaymentConfirmation = () => {
 
 
 
-  const handleConfirm = async (docId) => {
+
+ const handleConfirm = async (docId) => {
   setUpdatingId(docId);
   try {
-    const docRef = doc(db, 'matched', docId);
+    const docRef = doc(db, 'uploads', docId); // updated collection name
     await updateDoc(docRef, {
       paymentConfirmed: true,
       paymentConfirmedByUsername: currentUserInfo.name,
@@ -85,6 +90,7 @@ const PaymentConfirmation = () => {
     setUpdatingId(null);
   }
 };
+
 
 
  const excelDateToString = (serial) => {
@@ -104,6 +110,33 @@ const PaymentConfirmation = () => {
     return `${day}/${month}/${year}, ${String(displayHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
   };
 
+  const excelDateToJSDate = (serial) => {
+  const utc_days = Math.floor(serial - 25569);
+  const utc_value = utc_days * 86400;
+  const date_info = new Date(utc_value * 1000);
+
+  const fractional_day = serial - Math.floor(serial);
+  const total_seconds = Math.round(fractional_day * 86400);
+  date_info.setSeconds(date_info.getSeconds() + total_seconds);
+
+  return date_info;
+};
+
+const filteredData = useMemo(() => {
+  if (!selectedDate) return data;
+
+  return data.filter(doc => {
+    const serial = doc['Visit Date Time'];
+    if (!serial) return false;
+
+    const visitDate = excelDateToJSDate(serial);
+    const visitDateStr = visitDate.toISOString().split('T')[0];
+    const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+
+    return visitDateStr === selectedDateStr;
+  });
+}, [data, selectedDate]);
+
 
   useEffect(() => {
     fetchMatchedPayments();
@@ -113,7 +146,15 @@ const PaymentConfirmation = () => {
 
  return (
   <div className="p-4">
-  <h2 className="text-2xl font-semibold mb-6 text-gray-800">Payment Confirmation</h2>
+  <div className="flex items-center justify-between mb-6">
+    <h2 className="text-2xl font-semibold text-gray-800">Payment Confirmation</h2>
+    <input
+      type="date"
+      value={selectedDate}
+      onChange={(e) => setSelectedDate(e.target.value)}
+      className="border border-gray-300 rounded px-3 py-2 text-sm"
+    />
+  </div>
   <div className="overflow-auto rounded-lg shadow-md">
     <table className="min-w-full text-sm text-left text-gray-700 border border-gray-200">
       <thead className="bg-gray-300 sticky top-0 z-10 drop-shadow-md">
@@ -134,7 +175,7 @@ const PaymentConfirmation = () => {
         </tr>
       </thead>
       <tbody>
-        {data.map((row, idx) => {
+        {filteredData.map((row, idx) => {
           const date = row['Visit Date Time']
             ? excelDateToString(row['Visit Date Time'])
             : '';
@@ -173,7 +214,7 @@ const PaymentConfirmation = () => {
               </td>
               <td className="border border-gray-200 px-3 py-2">{row['PRO']}</td>
               <td className="border border-gray-200 px-3 py-2 text-right">{row['paidAmount']}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['paid approved by name']}</td>
+              <td className="border border-gray-200 px-3 py-2">{row['paidapprovedbyname']}</td>
               <td className="border border-gray-200 px-3 py-2">{approvedAt}</td>
               <td className="border border-gray-200 px-3 py-2 text-center">
                 <input

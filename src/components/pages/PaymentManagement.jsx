@@ -16,6 +16,8 @@ const PaymentManagement = () => {
   const [allocateAmount, setAllocateAmount] = useState('');
   const [proNames, setProNames] = useState([]);
   const [changesPending, setChangesPending] = useState(false);
+  const [selectedDate, setSelectedDate] = useState('');
+
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
     name: '',
@@ -46,65 +48,70 @@ const PaymentManagement = () => {
   console.log("current user", currentUserInfo)
 
   useEffect(() => {
-    const fetchData = async () => {
-      const snap = await getDocs(collection(db, 'matched'));
-      const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const fetchData = async () => {
+    const snap = await getDocs(collection(db, 'uploads'));
+    const rows = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter(d => d.processedStatus === 'matched');
 
-      let totalRecords = rows.length;
-      let fullyMatchedWithDiscount = 0;
-      let fullyMatchedDiscountNull = 0;
-      let unmatched = 0;
+    let totalRecords = rows.length;
+    let fullyMatchedWithDiscount = 0;
+    let fullyMatchedDiscountNull = 0;
+    let unmatched = 0;
 
-      const result = [];
+    const result = [];
 
-      rows.forEach(doc => {
-        const items = doc.discountDetails || [];
+    rows.forEach(doc => {
+      const items = doc.discountDetails || [];
 
-        if (items.length === 0) {
-          unmatched++;
-          return;
-        }
+      if (items.length === 0) {
+        unmatched++;
+        return;
+      }
 
-        if (doc.discountPrice === null) {
-          fullyMatchedDiscountNull++;
-        } else {
-          fullyMatchedWithDiscount++;
-        }
+      if (doc.discountPrice === null) {
+        fullyMatchedDiscountNull++;
+      } else {
+        fullyMatchedWithDiscount++;
+      }
 
-        result.push(doc);
+      result.push(doc);
+    });
+
+    console.log('========== BREAKUP ==========');
+    console.log(`🗂️ Total Records in uploads (matched): ${totalRecords}`);
+    console.log(`✅ Fully Matched (Discount Found): ${fullyMatchedWithDiscount}`);
+    console.log(`⚠️ Fully Matched (Discount NULL): ${fullyMatchedDiscountNull}`);
+    console.log(`❌ Unmatched (No discountDetails): ${unmatched}`);
+    console.log('=============================');
+
+    setData(result);
+
+    // Initial filter options for 'Doctor' column
+    const updateFilterOptions = () => {
+      const columns = ['Doctor'];
+      const options = {};
+      columns.forEach(col => {
+        const values = [...new Set(result.map(doc => doc[col] || ''))]
+          .filter(val => val !== '' && val !== null && val !== undefined)
+          .sort();
+        options[col] = values.map(val => ({ value: val, selected: true }));
       });
-
-      console.log('========== BREAKUP ==========');
-      console.log(`🗂️ Total Records in matched: ${totalRecords}`);
-      console.log(`✅ Fully Matched (Discount Found): ${fullyMatchedWithDiscount}`);
-      console.log(`⚠️ Fully Matched (Discount NULL): ${fullyMatchedDiscountNull}`);
-      console.log(`❌ Unmatched (No discountDetails): ${unmatched}`);
-      console.log('=============================');
-
-      setData(result);
-
-      // Initial filter options for 'Doctor' column
-      const updateFilterOptions = () => {
-        const columns = ['Doctor'];
-        const options = {};
-        columns.forEach(col => {
-          const values = [...new Set(result.map(doc => doc[col] || ''))]
-            .filter(val => val !== '' && val !== null && val !== undefined)
-            .sort();
-          options[col] = values.map(val => ({ value: val, selected: true }));
-        });
-        setFilterOptions(options);
-      };
-      updateFilterOptions();
-
-      // Fetch PRO names
-      const proSnap = await getDocs(collection(db, 'PRO'));
-      const names = proSnap.docs.map(doc => doc.data().name).filter(name => name && name.toUpperCase() !== 'SELF');
-      setProNames(names);
+      setFilterOptions(options);
     };
+    updateFilterOptions();
 
-    fetchData();
-  }, []);
+    // Fetch PRO names
+    const proSnap = await getDocs(collection(db, 'PRO'));
+    const names = proSnap.docs
+      .map(doc => doc.data().name)
+      .filter(name => name && name.toUpperCase() !== 'SELF');
+    setProNames(names);
+  };
+
+  fetchData();
+}, []);
+
 
   useEffect(() => {
     // Removed setFilters({}) to prevent clearing filters
@@ -226,168 +233,203 @@ const PaymentManagement = () => {
 
   
   const handleSaveChanges = async () => {
-    if (!changesPending) {
-      alert('No changes to save');
+  if (!changesPending) {
+    alert('No changes to save');
+    return;
+  }
+
+  const batch = writeBatch(db);
+  const updatedDocIds = [];
+  let hasInvalidAllocation = false;
+
+  // Filter only changed rows from uploads where processedStatus is 'matched'
+  const changedRows = data.filter(doc => {
+    const newAmount = parseFloat(editing[`amountPaid_${doc.id}`]);
+    const originalAmount = doc.paidAmount || 0;
+    return doc.processedStatus === 'matched' && !isNaN(newAmount) && newAmount !== originalAmount;
+  });
+
+  if (changedRows.length === 0) {
+    alert('No valid changes to save');
+    setChangesPending(false);
+    return;
+  }
+
+  // Validate totals
+  const totalSDisPayable = changedRows.reduce((sum, doc) => sum + (doc.sDisPayable || 0), 0);
+  const totalPaidAmount = changedRows.reduce((sum, doc) => sum + (parseFloat(editing[`amountPaid_${doc.id}`]) || 0), 0);
+
+  if (Math.abs(totalSDisPayable - totalPaidAmount) > 0.01) {
+    alert(`Sum of sDisPayable (${totalSDisPayable}) must equal sum of PaidAmount (${totalPaidAmount}). Please adjust allocations.`);
+    return;
+  }
+
+  changedRows.forEach(doc => {
+    const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+    const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+
+    if (amountPaid < 0 || (difference < 0 && amountPaid !== 0)) {
+      hasInvalidAllocation = true;
       return;
     }
-  
-    const batch = writeBatch(db);
-    const updatedDocIds = [];
-    let hasInvalidAllocation = false;
-  
-    // Find changed rows by comparing editing with data
-    const changedRows = data.filter(doc => {
-      const newAmount = parseFloat(editing[`amountPaid_${doc.id}`]);
-      const originalAmount = doc.paidAmount || 0;
-      return !isNaN(newAmount) && newAmount !== originalAmount;
+
+    if (amountPaid > difference) {
+      hasInvalidAllocation = true;
+      return;
+    }
+
+    batch.update(docRef(db, 'uploads', doc.id), {
+      PRO: rowPros[doc.id] || doc.PRO || null,
+      paidAmount: amountPaid,
+      'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
+      'paid approved': amountPaid > 0 ? false : null,
+      allocatedByUserName: currentUserInfo.name,
+      allocatedByUserUid: currentUserInfo.uid,
     });
-  
-    if (changedRows.length === 0) {
-      alert('No valid changes to save');
-      setChangesPending(false);
-      return;
-    }
-  
-    // Validate totals
-    const totalSDisPayable = changedRows.reduce((sum, doc) => sum + (doc.sDisPayable || 0), 0);
-    const totalPaidAmount = changedRows.reduce((sum, doc) => sum + (parseFloat(editing[`amountPaid_${doc.id}`]) || 0), 0);
-  
-    if (Math.abs(totalSDisPayable - totalPaidAmount) > 0.01) {
-      alert(`Sum of sDisPayable (${totalSDisPayable}) must equal sum of PaidAmount (${totalPaidAmount}). Please adjust allocations.`);
-      return;
-    }
-  
-    changedRows.forEach(doc => {
+
+    // Add to tracking list
+    updatedDocIds.push(doc.id);
+  });
+
+  if (hasInvalidAllocation) {
+    alert('Some allocations are invalid (negative or exceed difference). Please adjust before saving.');
+    return;
+  }
+
+  if (batch._mutations.length === 0) {
+    alert('No valid changes to save');
+    setChangesPending(false);
+    return;
+  }
+
+  console.log(`Total documents to be saved: ${updatedDocIds.length}`);
+  console.log('Document IDs:', updatedDocIds);
+
+  await batch.commit();
+
+  // Update local state
+  const newData = data.map(doc => {
+    if (updatedDocIds.includes(doc.id)) {
       const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
-      const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-  
-      if (amountPaid < 0 || (difference < 0 && amountPaid !== 0)) {
-        hasInvalidAllocation = true;
-        return;
-      }
-  
-      if (amountPaid > difference) {
-        hasInvalidAllocation = true;
-        return;
-      }
-  
-      batch.update(docRef(db, 'matched', doc.id), {
+      return {
+        ...doc,
         PRO: rowPros[doc.id] || doc.PRO || null,
         paidAmount: amountPaid,
         'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
         'paid approved': amountPaid > 0 ? false : null,
-        allocatedByUserName: currentUserInfo.name,
-        allocatedByUserUid: currentUserInfo.uid,
-      });
+      };
+    }
+    return doc;
+  });
 
-      // create a collection doctor payments. amount paid, payabale amount , paid at.
+  setData(newData);
+  setChangesPending(false);
+
+  alert('Changes saved, pending admin approval');
+};
+
   
-      updatedDocIds.push(doc.id);
+
+ const handleSaveSingleRow = async (doc) => {
+  const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+  const difference = doc.approved
+    ? (doc.userSDis || 0) + (doc.sDisPayable || 0)
+    : doc.sDisPayable || 0;
+  const proName = rowPros[doc.id];
+
+  if (difference <= 0) {
+    alert('Cannot save: Difference must be greater than 0');
+    return;
+  }
+
+  if (!proName) {
+    alert('Please select a PRO for this row');
+    return;
+  }
+
+  if (Math.abs(amountPaid - difference) > 0.01) {
+    alert(`Paid Amount (${amountPaid}) must equal Difference (${difference})`);
+    return;
+  }
+
+  try {
+    await updateDoc(docRef(db, 'uploads', doc.id), {
+      PRO: proName,
+      paidAmount: amountPaid,
+      'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
+      'paid approved': amountPaid > 0 ? false : null,
+      allocatedByUserName: currentUserInfo.name,
+      allocatedByUserUid: currentUserInfo.uid,
     });
-  
-    if (hasInvalidAllocation) {
-      alert('Some allocations are invalid (negative or exceed difference). Please adjust before saving.');
-      return;
-    }
-  
-    if (batch._mutations.length === 0) {
-      alert('No valid changes to save');
-      setChangesPending(false);
-      return;
-    }
-  
-    console.log(`Total documents to be saved: ${updatedDocIds.length}`);
-    console.log('Document IDs:', updatedDocIds);
-  
-    await batch.commit();
-  
-    // Update local data after successful save
-    const newData = data.map(doc => {
-      if (updatedDocIds.includes(doc.id)) {
-        const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
-        return {
-          ...doc,
-          PRO: rowPros[doc.id] || doc.PRO || null,
-          paidAmount: amountPaid,
-          'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
-          'paid approved': amountPaid > 0 ? false : null,
+
+    setData(prev =>
+      prev.map(d =>
+        d.id === doc.id
+          ? {
+              ...d,
+              PRO: proName,
+              paidAmount: amountPaid,
+              'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
+              'paid approved': amountPaid > 0 ? false : null,
+            }
+          : d
+      )
+    );
+    setChangesPending(true);
+    console.log(`Saved document ID: ${doc.id}`);
+    alert('Row saved successfully, pending admin approval');
+  } catch (err) {
+    console.error('Error saving row:', err);
+    alert('Error saving row');
+  }
+};
+
+
+ const filterData = () => {
+  return data
+    .filter(doc => {
+      // 🔽 Apply date filter if a date is selected
+      if (selectedDate) {
+        const serial = doc['Visit Date Time'];
+        if (!serial) return false;
+
+        const excelDateToJSDate = (serial) => {
+          const utc_days = Math.floor(serial - 25569);
+          const utc_value = utc_days * 86400;
+          const date_info = new Date(utc_value * 1000);
+          const fractional_day = serial - Math.floor(serial);
+          const total_seconds = Math.round(fractional_day * 86400);
+          date_info.setSeconds(date_info.getSeconds() + total_seconds);
+          return date_info;
         };
+
+        const visitDate = excelDateToJSDate(serial);
+        const visitDateStr = visitDate.toISOString().split('T')[0];
+        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+
+        if (visitDateStr !== selectedDateStr) return false;
       }
-      return doc;
-    });
-  
-    setData(newData);
-    setChangesPending(false);
-  
-    alert('Changes saved, pending admin approval');
-  };
-  
 
-  const handleSaveSingleRow = async (doc) => {
-    const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
-    const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-    const proName = rowPros[doc.id];
-
-    if (difference <= 0) {
-      alert('Cannot save: Difference must be greater than 0');
-      return;
-    }
-
-    if (!proName) {
-      alert('Please select a PRO for this row');
-      return;
-    }
-
-    if (Math.abs(amountPaid - difference) > 0.01) {
-      alert(`Paid Amount (${amountPaid}) must equal Difference (${difference})`);
-      return;
-    }
-
-    try {
-      await updateDoc(docRef(db, 'matched', doc.id), {
-        PRO: proName,
-        paidAmount: amountPaid,
-        'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
-        'paid approved': amountPaid > 0 ? false : null,
-      });
-
-      setData(prev =>
-        prev.map(d =>
-          d.id === doc.id
-            ? {
-                ...d,
-                PRO: proName,
-                paidAmount: amountPaid,
-                'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
-                'paid approved': amountPaid > 0 ? false : null,
-              }
-            : d
-        )
-      );
-      setChangesPending(true);
-      console.log(`Saved document ID: ${doc.id}`);
-      alert('Row saved successfully, pending admin approval');
-    } catch (err) {
-      console.error('Error saving row:', err);
-      alert('Error saving row');
-    }
-  };
-
-  const filterData = () => {
-    return data.filter(doc => {
+      return true;
+    })
+    .filter(doc => {
+      // 🔽 Column filters (dropdowns, checkboxes)
       if (Object.keys(filters).length === 0) return true;
+
       return Object.keys(filters).every(col => {
         const filterValues = filters[col];
         if (!filterValues || filterValues.length === 0) return true;
         const value = doc[col] || '';
         return filterValues.includes(value);
       });
-    }).sort((a, b) => {
+    })
+    .sort((a, b) => {
       const serialA = parseInt(a['#'], 10) || 0;
       const serialB = parseInt(b['#'], 10) || 0;
       return serialA - serialB;
     });
-  };
+};
+
 
   const handleFilterClick = (column) => {
     setSelectedColumn(column);
@@ -491,8 +533,23 @@ const PaymentManagement = () => {
     );
   };
 
+   const filtered = filterData();
+   const totalPayable = filtered
+  .map(doc => {
+    const sDisPayable = Number(doc.sDisPayable || 0);
+    const userSDis = Number(doc.userSDis || 0);
+
+    const difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
+    return difference;
+  })
+  .filter(amount => amount >= 0)
+  .reduce((acc, curr) => acc + curr, 0);
+
+
+    console.log("filtered", filtered)
+
   const renderTable = () => {
-    const filtered = filterData();
+   
 
     return (
       <div className="overflow-auto max-h-[600px] border rounded text-xs mt-4">
@@ -687,23 +744,37 @@ const PaymentManagement = () => {
       <h1 className="text-3xl font-bold text-gray-800 mb-6">Payment Management</h1>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
-          <button
-            onClick={() => console.log('Update Payment Online')}
-            className="w-full border-black border-2 text-black py-2 rounded-md hover:bg-black hover:text-white transition"
-          >
-            Update Payment Online
-          </button>
-        </div>
-        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
-          <button
-            onClick={() => console.log('Download Payments')}
-            className="w-full bg-gray-500 text-white py-2 rounded-md hover:bg-black transition"
-          >
-            Download Payments
-          </button>
-        </div>
-      </div>
+  {/* Update Payment Online */}
+  <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
+    <button
+      onClick={() => console.log('Update Payment Online')}
+      className="w-full border-black border-2 text-black py-2 rounded-md hover:bg-black hover:text-white transition"
+    >
+      Update Payment Online
+    </button>
+  </div>
+
+  {/* Download Payments */}
+  <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
+    <button
+      onClick={() => console.log('Download Payments')}
+      className="w-full bg-gray-500 text-white py-2 rounded-md hover:bg-black transition"
+    >
+      Download Payments
+    </button>
+  </div>
+
+  {/* Select Date */}
+  <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
+    <input
+      type="date"
+      value={selectedDate}
+      onChange={(e) => setSelectedDate(e.target.value)}
+      className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+    />
+  </div>
+</div>
+
 
       <div className="bg-white shadow-md rounded-lg p-4 flex justify-between items-center mb-8">
   {/* Left: Select PRO */}
@@ -737,8 +808,11 @@ const PaymentManagement = () => {
     </button>
   </div>
 
-  {/* Right: Save Button */}
-  <div>
+  {/* Right: Total Payable + Save Button */}
+  <div className="flex items-center gap-4">
+    <div className="text-gray-700 text-sm font-medium">
+      Total Payable: ₹{Number(totalPayable || 0).toLocaleString()}
+    </div>
     <button
       onClick={handleSaveChanges}
       className="bg-gray-500 text-white px-2 py-1 rounded hover:bg-gray-700"
@@ -748,6 +822,7 @@ const PaymentManagement = () => {
     </button>
   </div>
 </div>
+
 
 
       <h2 className="text-xl font-semibold text-gray-700 mb-2">Updated Payments</h2>
