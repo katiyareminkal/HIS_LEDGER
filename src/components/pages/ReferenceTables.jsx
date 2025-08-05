@@ -17,6 +17,7 @@ const ReferenceTables = () => {
   const [filters, setFilters] = useState({});
 const [filterDropdownOpen, setFilterDropdownOpen] = useState(null);
 const [searchText, setSearchText] = useState('');
+const [modalitiesList, setModalitiesList] = useState([]);
 
 
 const filteredData = editableData.filter((row) =>
@@ -119,6 +120,18 @@ useEffect(() => {
 }, [editableData, activeTab]);
 
 
+useEffect(() => {
+  if (activeTab === 'specialDiscount') {
+    const fetchModalities = async () => {
+      const snapshot = await getDocs(collection(db, 'specialDiscountMaster'));
+      const uniqueModalities = Array.from(
+        new Set(snapshot.docs.map(doc => doc.data().Modalties).filter(Boolean))
+      );
+      setModalitiesList(uniqueModalities);
+    };
+    fetchModalities();
+  }
+}, [activeTab]);
 
 
 
