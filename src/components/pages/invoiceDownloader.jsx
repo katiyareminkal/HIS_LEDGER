@@ -2,7 +2,7 @@ import React from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable'; // ensure this is installed
 
-const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
+export const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
   const docPDF = new jsPDF();
   const lightGray = [230, 230, 230];
 
@@ -18,7 +18,7 @@ const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
   const doctorNameFromTable = savedDocs?.[0]?.Doctor || '-';
   const infoFields = [
     ['Doctor Name:', doctorNameFromTable],
-    ['PRO:', invoiceMeta?.PRO || '-'],
+    ['PRO:', invoiceMeta?.PRO || savedDocs?.[0]?.PRO || '-'],
     ["Today's Date:", date],
   ];
 
@@ -119,7 +119,7 @@ const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
     }
   });
 
-  docPDF.save(`Referral_Invoice_${invoiceMeta?.id || 'unnamed'}.pdf`);
+  docPDF.save(`Referral_Invoice_${savedDocs?.[0]?.id || 'unnamed'}.pdf`);
 };
 
 
