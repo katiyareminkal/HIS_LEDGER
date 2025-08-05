@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { auth, db } from '../../Firebase/firebase';
 import { collection, getDocs, writeBatch, doc as docRef, updateDoc, getDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
+import InvoiceDownloader from './invoiceDownloader'; // adjust path as needed
+
 
 const PaymentManagement = () => {
   const [data, setData] = useState([]);
@@ -17,6 +19,14 @@ const PaymentManagement = () => {
   const [proNames, setProNames] = useState([]);
   const [changesPending, setChangesPending] = useState(false);
   const [selectedDate, setSelectedDate] = useState('');
+  const [downloadReady, setDownloadReady] = useState(false);
+const [savedDocs, setSavedDocs] = useState([]); // Stores rows that were just saved
+const [visibleRows, setVisibleRows] = useState(10);
+const [startDate, setStartDate] = useState('');
+const [endDate, setEndDate] = useState('');
+
+
+
 
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
@@ -45,7 +55,10 @@ const PaymentManagement = () => {
     return () => unsubscribe();
   }, []);
 
-  console.log("current user", currentUserInfo)
+  const handleLoadMore = () => {
+  setVisibleRows((prev) => prev + 10);
+};
+
 
   useEffect(() => {
   const fetchData = async () => {
@@ -185,7 +198,7 @@ const PaymentManagement = () => {
     return;
   }
 
-  const filteredData = data.filter(doc => filteredDoctors.includes(doc['Doctor']));
+  const filteredData = filtered.filter(doc => filteredDoctors.includes(doc['Doctor']));
   const positiveDifferenceRows = filteredData.filter(doc => {
     const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
     return difference > 0;
@@ -196,15 +209,22 @@ const PaymentManagement = () => {
     return;
   }
 
-  const totalPositiveDifference = positiveDifferenceRows.reduce((sum, doc) => {
-    const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-    return sum + difference;
-  }, 0);
+ const totalBalance = positiveDifferenceRows.reduce((sum, doc) => {
+  const totalPayable = doc.approved
+    ? (Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0))
+    : Number(doc.sDisPayable || 0);
 
-  if (amount > totalPositiveDifference + 0.01) {
-    alert(`Allocated amount (${amount}) cannot be more than total positive difference (${totalPositiveDifference}).`);
-    return;
-  }
+  const alreadyPaid = Number(doc.paidAmount || 0);
+  const balance = totalPayable - alreadyPaid;
+
+  return balance > 0 ? sum + balance : sum;
+}, 0);
+
+if (amount > totalBalance + 0.01) {
+  alert(`Allocated amount (${amount}) cannot be more than total available balance (${totalBalance.toFixed(2)}).`);
+  return;
+}
+
 
   // Allocate amount sequentially
   const newEditing = { ...editing };
@@ -213,16 +233,25 @@ const PaymentManagement = () => {
   let remaining = amount;
 
   for (const doc of positiveDifferenceRows) {
-    if (remaining <= 0) break;
+  if (remaining <= 0) break;
 
-    const docDifference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-    const toAllocate = Math.min(docDifference, remaining);
+  const totalPayable = doc.approved
+    ? (Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0))
+    : Number(doc.sDisPayable || 0);
 
-    newEditing[`amountPaid_${doc.id}`] = toAllocate;
-    newRowPros[doc.id] = selectedPro;
+  const alreadyPaid = Number(doc.paidAmount || 0);
+  const balance = totalPayable - alreadyPaid;
 
-    remaining -= toAllocate;
-  }
+  if (balance <= 0) continue; // Skip if nothing is left to allocate
+
+  const toAllocate = Math.min(balance, remaining);
+
+  newEditing[`amountPaid_${doc.id}`] = toAllocate;
+  newRowPros[doc.id] = selectedPro;
+
+  remaining -= toAllocate;
+}
+
 
   setEditing(newEditing);
   setRowPros(newRowPros);
@@ -232,17 +261,23 @@ const PaymentManagement = () => {
 };
 
   
+const getInvoiceEligibleDocs = () => {
+  return filterData().filter(doc => 
+    doc['paid approved'] === true || doc['paid approved'] === false
+  );
+};
+
+
   const handleSaveChanges = async () => {
   if (!changesPending) {
     alert('No changes to save');
     return;
   }
 
-  const batch = writeBatch(db);
+   const batch = writeBatch(db); // 🔒 Commented: Firebase batch write
   const updatedDocIds = [];
   let hasInvalidAllocation = false;
 
-  // Filter only changed rows from uploads where processedStatus is 'matched'
   const changedRows = data.filter(doc => {
     const newAmount = parseFloat(editing[`amountPaid_${doc.id}`]);
     const originalAmount = doc.paidAmount || 0;
@@ -255,41 +290,53 @@ const PaymentManagement = () => {
     return;
   }
 
-  // Validate totals
-  const totalSDisPayable = changedRows.reduce((sum, doc) => sum + (doc.sDisPayable || 0), 0);
-  const totalPaidAmount = changedRows.reduce((sum, doc) => sum + (parseFloat(editing[`amountPaid_${doc.id}`]) || 0), 0);
+ const totalSDisPayable = changedRows.reduce((sum, doc) => {
+  const sDis = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+  const existingPaid = Number(doc.paidAmount || 0);
+  const balance = sDis - existingPaid;
+  return sum + balance;
+}, 0);
 
-  if (Math.abs(totalSDisPayable - totalPaidAmount) > 0.01) {
-    alert(`Sum of sDisPayable (${totalSDisPayable}) must equal sum of PaidAmount (${totalPaidAmount}). Please adjust allocations.`);
+const totalEnteredPaidAmount = changedRows.reduce((sum, doc) => {
+  const entered = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+  return sum + entered;
+}, 0);
+
+// Prevent overpayment
+if (totalEnteredPaidAmount > totalSDisPayable) {
+  alert(`Total entered Paid Amount (${totalEnteredPaidAmount}) cannot exceed total balance payable (${totalSDisPayable}). Please reduce allocations.`);
+  return;
+}
+
+
+  changedRows.forEach(doc => {
+  const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+  const existingPaid = Number(doc.paidAmount || 0);
+  const sDis = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+  const balance = sDis - existingPaid;
+
+  if (amountPaid < 0 || (balance < 0 && amountPaid !== 0)) {
+    hasInvalidAllocation = true;
     return;
   }
 
-  changedRows.forEach(doc => {
-    const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
-    const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+  if (amountPaid > balance) {
+    hasInvalidAllocation = true;
+    return;
+  }
 
-    if (amountPaid < 0 || (difference < 0 && amountPaid !== 0)) {
-      hasInvalidAllocation = true;
-      return;
-    }
-
-    if (amountPaid > difference) {
-      hasInvalidAllocation = true;
-      return;
-    }
-
-    batch.update(docRef(db, 'uploads', doc.id), {
-      PRO: rowPros[doc.id] || doc.PRO || null,
-      paidAmount: amountPaid,
-      'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
-      'paid approved': amountPaid > 0 ? false : null,
-      allocatedByUserName: currentUserInfo.name,
-      allocatedByUserUid: currentUserInfo.uid,
-    });
-
-    // Add to tracking list
-    updatedDocIds.push(doc.id);
+  batch.update(docRef(db, 'uploads', doc.id), {
+    PRO: rowPros[doc.id] || doc.PRO || null,
+    paidAmount: existingPaid + amountPaid, // 👈 Add to existing paidAmount
+    'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
+    'paid approved': amountPaid > 0 ? false : null,
+    allocatedByUserName: currentUserInfo.name,
+    allocatedByUserUid: currentUserInfo.uid,
   });
+
+  updatedDocIds.push(doc.id);
+});
+
 
   if (hasInvalidAllocation) {
     alert('Some allocations are invalid (negative or exceed difference). Please adjust before saving.');
@@ -305,16 +352,17 @@ const PaymentManagement = () => {
   console.log(`Total documents to be saved: ${updatedDocIds.length}`);
   console.log('Document IDs:', updatedDocIds);
 
-  await batch.commit();
+  // 🔒 Commented: batch commit
+   await batch.commit();
 
-  // Update local state
+  // Update local state only
   const newData = data.map(doc => {
     if (updatedDocIds.includes(doc.id)) {
       const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
       return {
         ...doc,
         PRO: rowPros[doc.id] || doc.PRO || null,
-        paidAmount: amountPaid,
+        paidAmount: (doc.paidAmount || 0) + amountPaid,
         'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
         'paid approved': amountPaid > 0 ? false : null,
       };
@@ -324,21 +372,37 @@ const PaymentManagement = () => {
 
   setData(newData);
   setChangesPending(false);
+  setDownloadReady(true);
+  
+  const merged = [
+    ...getInvoiceEligibleDocs(), // previous saved
+    ...newData.filter(doc => updatedDocIds.includes(doc.id)) // latest saved
+  ];
+  setSavedDocs(merged);
 
-  alert('Changes saved, pending admin approval');
+
+  alert('Changes saved , pending admin approval');
 };
+
 
   
 
- const handleSaveSingleRow = async (doc) => {
-  const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+const handleSaveSingleRow = async (doc) => {
+ const enteredAmount = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+  const existingPaid = Number(doc.paidAmount || 0);
+  const amountPaid = existingPaid + enteredAmount;
   const difference = doc.approved
     ? (doc.userSDis || 0) + (doc.sDisPayable || 0)
     : doc.sDisPayable || 0;
+
   const proName = rowPros[doc.id];
 
-  if (difference <= 0) {
-    alert('Cannot save: Difference must be greater than 0');
+  const balanceAmount = Math.floor(
+    difference - (doc['paid approved'] === true ? Number(doc.paidAmount || 0) : 0)
+  );
+
+  if (balanceAmount <= 0) {
+    alert('Cannot save: Balance Amount must be greater than 0');
     return;
   }
 
@@ -347,10 +411,11 @@ const PaymentManagement = () => {
     return;
   }
 
-  if (Math.abs(amountPaid - difference) > 0.01) {
-    alert(`Paid Amount (${amountPaid}) must equal Difference (${difference})`);
-    return;
-  }
+  if (amountPaid > balanceAmount) {
+  alert(`Paid Amount (${amountPaid}) cannot exceed Balance Amount (${balanceAmount})`);
+  return;
+}
+
 
   try {
     await updateDoc(docRef(db, 'uploads', doc.id), {
@@ -375,9 +440,25 @@ const PaymentManagement = () => {
           : d
       )
     );
+
     setChangesPending(true);
+    setDownloadReady(true);
+
+    const previousEligible = getInvoiceEligibleDocs();
+
+    const updatedRow = {
+      ...doc,
+      PRO: proName,
+      paidAmount: amountPaid,
+      'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
+      'paid approved': amountPaid > 0 ? false : null,
+    };
+
+    setSavedDocs([...previousEligible, updatedRow]);
+
     console.log(`Saved document ID: ${doc.id}`);
-    alert('Row saved successfully, pending admin approval');
+    alert('Row saved , pending admin approval');
+
   } catch (err) {
     console.error('Error saving row:', err);
     alert('Error saving row');
@@ -385,14 +466,15 @@ const PaymentManagement = () => {
 };
 
 
+
+
+
  const filterData = () => {
   return data
     .filter(doc => {
-      // 🔽 Apply date filter if a date is selected
-      if (selectedDate) {
-        const serial = doc['Visit Date Time'];
-        if (!serial) return false;
-
+      // 🔽 Apply date range filter if either start or end date is selected
+      const serial = doc['Visit Date Time'];
+      if ((startDate || endDate) && serial) {
         const excelDateToJSDate = (serial) => {
           const utc_days = Math.floor(serial - 25569);
           const utc_value = utc_days * 86400;
@@ -405,9 +487,14 @@ const PaymentManagement = () => {
 
         const visitDate = excelDateToJSDate(serial);
         const visitDateStr = visitDate.toISOString().split('T')[0];
-        const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
 
-        if (visitDateStr !== selectedDateStr) return false;
+        const start = startDate ? new Date(startDate).toISOString().split('T')[0] : null;
+        const end = endDate ? new Date(endDate).toISOString().split('T')[0] : null;
+
+        if (start && visitDateStr < start) return false;
+        if (end && visitDateStr > end) return false;
+      } else if ((startDate || endDate) && !serial) {
+        return false; // if no visit date, and a range is selected, exclude the row
       }
 
       return true;
@@ -429,6 +516,7 @@ const PaymentManagement = () => {
       return serialA - serialB;
     });
 };
+
 
 
   const handleFilterClick = (column) => {
@@ -538,12 +626,19 @@ const PaymentManagement = () => {
   .map(doc => {
     const sDisPayable = Number(doc.sDisPayable || 0);
     const userSDis = Number(doc.userSDis || 0);
+    const paidAmount = Number(doc.paidAmount || 0);
 
-    const difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
+    let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
+
+    if (doc['paid approved'] === true) {
+      difference -= paidAmount;
+    }
+
     return difference;
   })
   .filter(amount => amount >= 0)
   .reduce((acc, curr) => acc + curr, 0);
+
 
 
     console.log("filtered", filtered)
@@ -561,11 +656,11 @@ const PaymentManagement = () => {
                   <span>Sr.No</span>
                 </div>
               </th>
-              {/* <th className="border px-2 py-1">
+              <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
-                  <span>Patient ID</span>
+                  <span>visit ID</span>
                 </div>
-              </th> */}
+              </th>
               <th className="border px-2 py-1 whitespace-nowrap">
                 <div className="flex items-center justify-between">
                   <span>Patient Name</span>
@@ -646,6 +741,11 @@ const PaymentManagement = () => {
                   <span>Payable Amount</span>
                 </div>
               </th>
+              <th className="border px-2 py-1 whitespace-nowrap">
+                <div className="flex items-center justify-between">
+                  <span>Balance Amount</span>
+                </div>
+              </th>
               <th className="border px-2 py-1">
                 <div className="flex items-center justify-between">
                   <span>Date</span>
@@ -664,7 +764,8 @@ const PaymentManagement = () => {
                 </td>
               </tr>
             ) : (
-              filtered.map((doc) => {
+              filtered.slice(0, visibleRows).map((doc) => {
+
                 const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
                 const amountPaid = editing[`amountPaid_${doc.id}`] ?? doc.paidAmount ?? '';
                 const date = doc['Visit Date Time']
@@ -675,7 +776,7 @@ const PaymentManagement = () => {
                 return (
                   <tr key={doc.id} className={paymentStatusColor}>
                     <td className="border px-2 py-1">{doc['#']}</td>
-                    {/* <td className="border px-2 py-1">{doc['Patient ID']}</td> */}
+                    <td className="border px-2 py-1">{doc['Visit ID']}</td>
                     <td className="border px-2 py-1">{doc['Patient Name']}</td>
                     <td className="border px-2 py-1">{doc['Doctor']}</td>
                     <td className="border px-2 py-1">{doc['Billable Items']}</td>
@@ -688,6 +789,10 @@ const PaymentManagement = () => {
                     <td className="border px-2 py-1">{doc.sDisPayable === null ? 'N/A' : doc.sDisPayable}</td>
                     <td className="border px-2 py-1">{doc.userSDis || 'N/A'}</td>
                     <td className="border px-2 py-1">{difference}</td>
+                    <td className="border px-2 py-1">
+  {Math.floor(difference - (doc['paid approved'] === true ? Number(doc.paidAmount || 0) : 0))}
+</td>
+
                     <td className="border px-2 py-1">{date}</td>
                     <td className="border px-2 py-1 align-top">
   <div className="flex flex-col text-xs gap-1 p-1 rounded">
@@ -715,7 +820,7 @@ const PaymentManagement = () => {
 <td className="border px-2 py-1 align-center">
   <input
     type="number"
-    value={amountPaid}
+     value={amountPaid}
     onChange={(e) => handleInputChange(doc.id, 'amountPaid', e.target.value)}
     className="w-24 border border-gray-300 rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-black"
   />
@@ -733,6 +838,20 @@ const PaymentManagement = () => {
                 );
               })
             )}
+            {visibleRows < filtered.length && (
+  <tr>
+    <td colSpan="18" className="text-center py-4">
+      <button
+        onClick={handleLoadMore}
+        className="bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-900 text-sm"
+      >
+        Load More
+      </button>
+    </td>
+  </tr>
+)}
+
+
           </tbody>
         </table>
       </div>
@@ -745,14 +864,14 @@ const PaymentManagement = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
   {/* Update Payment Online */}
-  <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
+  {/* <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
     <button
       onClick={() => console.log('Update Payment Online')}
       className="w-full border-black border-2 text-black py-2 rounded-md hover:bg-black hover:text-white transition"
     >
       Update Payment Online
     </button>
-  </div>
+  </div> */}
 
   {/* Download Payments */}
   <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
@@ -765,31 +884,54 @@ const PaymentManagement = () => {
   </div>
 
   {/* Select Date */}
-  <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
-    <input
-      type="date"
-      value={selectedDate}
-      onChange={(e) => setSelectedDate(e.target.value)}
-      className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-    />
-  </div>
+  <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+  <input
+    type="date"
+    value={startDate}
+    onChange={(e) => setStartDate(e.target.value)}
+    className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+    placeholder="Start Date"
+  />
+  <span className="text-gray-500 text-sm">to</span>
+  <input
+    type="date"
+    value={endDate}
+    onChange={(e) => setEndDate(e.target.value)}
+    className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+    placeholder="End Date"
+  />
+</div>
+
 </div>
 
 
       <div className="bg-white shadow-md rounded-lg p-4 flex justify-between items-center mb-8">
   {/* Left: Select PRO */}
-  <div>
-    <select
-      value={selectedPro}
-      onChange={(e) => setSelectedPro(e.target.value)}
-      className="border rounded px-2 py-1 text-sm"
-    >
-      <option value="">Select PRO</option>
-      {proNames.map((pro, idx) => (
-        <option key={idx} value={pro}>{pro}</option>
-      ))}
-    </select>
+  <div className="flex items-center gap-2">
+  <select
+    value={selectedPro}
+    onChange={(e) => setSelectedPro(e.target.value)}
+    className="border rounded px-2 py-1 text-sm"
+  >
+    <option value="">Select PRO</option>
+    {proNames.map((pro, idx) => (
+      <option key={idx} value={pro}>{pro}</option>
+    ))}
+  </select>
+
+  {/* Show filtered Doctor */}
+  {filtered.length >= 1 && filtered.length !== data.length && (
+  <div
+    className="ml-2 text-sm text-gray-700 font-medium max-w-[200px] truncate"
+    title={filtered[0].Doctor}
+  >
+    Doctor: {filtered[0].Doctor}
   </div>
+)}
+
+
+</div>
+
 
   {/* Center: Allocate Amount + Apply Button */}
   <div className="flex items-center gap-2">
@@ -825,7 +967,12 @@ const PaymentManagement = () => {
 
 
 
-      <h2 className="text-xl font-semibold text-gray-700 mb-2">Updated Payments</h2>
+      <div className="flex justify-between items-center mb-2">
+  <h2 className="text-xl font-semibold text-gray-700">Updated Payments</h2>
+  <InvoiceDownloader savedDocs={savedDocs} downloadReady={downloadReady} />
+</div>
+
+
 
       {renderTable()}
       {renderFilterPopup()}

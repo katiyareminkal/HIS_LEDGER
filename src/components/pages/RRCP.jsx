@@ -68,9 +68,16 @@ const [modalities, setModalities] = useState([]);
 const [selectedDoctorMapping, setSelectedDoctorMapping] = useState({});
 const [addDoctorModalOpen, setAddDoctorModalOpen] = useState(false);
 const [newDoctorData, setNewDoctorData] = useState({});
-const [selectedDate, setSelectedDate] = useState('');
+const [startDate, setStartDate] = useState('');
+const [endDate, setEndDate] = useState('');
+
 const [flaggedCount, setFlaggedCount] = useState(0);
 const [flaggedData, setFlaggedData] = useState([]);
+
+const [visibleCount, setVisibleCount] = useState(20);
+useEffect(() => {
+  setVisibleCount(20);
+}, [activeTab, filters, startDate, endDate]);
 
 
 
@@ -268,7 +275,7 @@ const doctorList = doctorSnapshot.docs
             matched: false,
             reason: 'SELF',
             selfAddedAt: now,
-            RMP: RMP,
+            RMPName: RMP,
             PRO: PRO,
           });
           selfCount++;
@@ -287,6 +294,7 @@ const doctorList = doctorSnapshot.docs
             Doctor: referringDoctor,
             PRO: proFromNotes,
             INCENTIVE_GROUP: getField(doctorInfo, 'INCENTIVE GROUP') || null,
+            INCENTIVE_CYCLE: getField(doctorInfo, 'INCENTIVE CYCLE') || null,
             PRESENT_PRO: getField(doctorInfo, 'PRESENT PRO') || null,
             OLD_PRO: getField(doctorInfo, 'OLD PRO') || null,
             CONFIRMATION: getField(doctorInfo, 'CONFIRMATION') || null,
@@ -806,58 +814,62 @@ setFlaggedCount(flaggedRecords.length);
 
 
   const filterData = () => {
-    let data;
-    if (activeTab === 'matched') {
-      data = matchedData.filter(doc => doc.status === 'matched');
-    } else if (activeTab === 'unmatched') {
-      data = matchedData.filter(doc => doc.status === 'unmatched');
-    } else if (activeTab === 'unmatchedDoctor') {
-      data = unmatchedDoctorData;
-    } else if (activeTab === 'self') {
-      data = selfData;
-    } else if (activeTab === 'empty') {
-      data = emptyData;
-    } else if (activeTab === 'delayCashier') {
-      data = delayByCashierData;
-    } else if (activeTab === 'delayProToDoctor') {
-      data = delayByProToDoctorData;
-    } 
-    else if (activeTab === 'flagged') {
-    data = flaggedData;}
-    else {
-      data = [];
-    }
+  let data;
+  if (activeTab === 'matched') {
+    data = matchedData.filter(doc => doc.status === 'matched');
+  } else if (activeTab === 'unmatched') {
+    data = matchedData.filter(doc => doc.status === 'unmatched');
+  } else if (activeTab === 'unmatchedDoctor') {
+    data = unmatchedDoctorData;
+  } else if (activeTab === 'self') {
+    data = selfData;
+  } else if (activeTab === 'empty') {
+    data = emptyData;
+  } else if (activeTab === 'delayCashier') {
+    data = delayByCashierData;
+  } else if (activeTab === 'delayProToDoctor') {
+    data = delayByProToDoctorData;
+  } else if (activeTab === 'flagged') {
+    data = flaggedData;
+  } else {
+    data = [];
+  }
 
-    if (selectedDate) {
-  data = data.filter(doc => {
-    const visitSerial = doc['Visit Date Time'];
-    if (!visitSerial) return false;
+  // 🔽 Apply date range filter if startDate or endDate exists
+  if (startDate || endDate) {
+    data = data.filter(doc => {
+      const serial = doc['Visit Date Time'];
+      if (!serial) return false;
 
-    const visitDate = excelDateToJSDate(visitSerial);
-    const visitDateStr = visitDate.toISOString().split('T')[0];
-    const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
+      const visitDate = excelDateToJSDate(serial);
+      const visitDateStr = visitDate.toISOString().split('T')[0];
 
-    return visitDateStr === selectedDateStr;
-  });
-}
+      const startStr = startDate ? new Date(startDate).toISOString().split('T')[0] : null;
+      const endStr = endDate ? new Date(endDate).toISOString().split('T')[0] : null;
 
+      if (startStr && visitDateStr < startStr) return false;
+      if (endStr && visitDateStr > endStr) return false;
+      return true;
+    });
+  }
 
-    return data
-      .filter(doc => {
-        if (Object.keys(filters).length === 0) return true;
-        return Object.keys(filters).every(col => {
-          const filterValues = filters[col];
-          if (!filterValues || filterValues.length === 0) return false;
-          const value = doc[col] || '';
-          return filterValues.includes(value);
-        });
-      })
-      .sort((a, b) => {
-        const serialA = parseInt(a['#'], 10) || 0;
-        const serialB = parseInt(b['#'], 10) || 0;
-        return serialA - serialB;
+  return data
+    .filter(doc => {
+      if (Object.keys(filters).length === 0) return true;
+      return Object.keys(filters).every(col => {
+        const filterValues = filters[col];
+        if (!filterValues || filterValues.length === 0) return false;
+        const value = doc[col] || '';
+        return filterValues.includes(value);
       });
-  };
+    })
+    .sort((a, b) => {
+      const serialA = parseInt(a['#'], 10) || 0;
+      const serialB = parseInt(b['#'], 10) || 0;
+      return serialA - serialB;
+    });
+};
+
 
   const handleRefDoctorChange = (id, value) => {
     setEditedRefDoctors(prev => ({ ...prev, [id]: value }));
@@ -1484,7 +1496,7 @@ const excelDateToJSDate = (serial) => {
               </td>
             </tr>
           ) : (
-            filtered.map((doc) => {
+            filtered.slice(0, visibleCount).map((doc) => {
               const serialNo = doc['#'] || '-';
               const items = doc.discountDetails || [];
               const userSDis = editing[doc.id] ?? doc.userSDis ?? '';
@@ -1710,7 +1722,22 @@ const excelDateToJSDate = (serial) => {
                 </tr>
               );
             })
+            
           )}
+          {visibleCount < filtered.length && (
+  <tr>
+    <td colSpan={columns.length} className="text-center py-4">
+      <button
+        onClick={() => setVisibleCount(prev => prev + 20)}
+        className="bg-black text-white px-4 py-2 rounded hover:bg-gray-800"
+      >
+        Load More
+      </button>
+    </td>
+  </tr>
+)}
+
+
         </tbody>
       </table>
     </div>
@@ -1725,20 +1752,30 @@ const excelDateToJSDate = (serial) => {
       <div className="flex items-center justify-between mb-10">
   <h2 className="text-lg font-bold">Doctor Matching & Discount Processor</h2>
   <div className="flex items-center gap-4">
-    <input
-      type="date"
-      value={selectedDate}
-      onChange={(e) => setSelectedDate(e.target.value)}
-      className="border border-gray-300 rounded px-3 py-2 text-sm"
-    />
-    <button
-      onClick={runDoctorAndDiscountUpdate}
-      disabled={loading}
-      className={`px-4 py-2 rounded ${loading ? 'bg-gray-400' : 'bg-black hover:bg-black'} text-white`}
-    >
-      {loading ? 'Processing...' : 'Process Data'}
-    </button>
-  </div>
+  <input
+    type="date"
+    value={startDate}
+    onChange={(e) => setStartDate(e.target.value)}
+    className="border border-gray-300 rounded px-3 py-2 text-sm"
+    placeholder="Start Date"
+  />
+  <span className="text-gray-500 text-sm">to</span>
+  <input
+    type="date"
+    value={endDate}
+    onChange={(e) => setEndDate(e.target.value)}
+    className="border border-gray-300 rounded px-3 py-2 text-sm"
+    placeholder="End Date"
+  />
+  <button
+    onClick={runDoctorAndDiscountUpdate}
+    disabled={loading}
+    className={`px-4 py-2 rounded ${loading ? 'bg-gray-400' : 'bg-black hover:bg-black'} text-white`}
+  >
+    {loading ? 'Processing...' : 'Process Data'}
+  </button>
+</div>
+
 </div>
 
 

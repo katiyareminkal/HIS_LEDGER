@@ -65,13 +65,13 @@ export const LoginPage = () => {
       alt="AcctAbility Logo"
       className="w-[16vw] h-auto mx-auto"
     /> */}
-    <h1 className="text-4xl font-bold">AcctAbility</h1>
+    {/* <h1 className="text-4xl font-bold">AcctAbility</h1>
     <span className="text-yellow-300 text-2xl font-medium block">
       Automate the Boring.
     </span>
     <span className="text-yellow-300 text-2xl font-medium block">
       Amplify the Smart.
-    </span>
+    </span> */}
   </div>
 
   {/* Tagline */}
