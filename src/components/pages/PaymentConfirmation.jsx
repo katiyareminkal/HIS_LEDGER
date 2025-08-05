@@ -6,16 +6,23 @@ import {
   getDocs,
   updateDoc,
   doc,
-  getDoc
+  getDoc,
+  
 } from 'firebase/firestore';
-import {  auth,db } from '../../Firebase/firebase';
+import {  auth,db} from '../../Firebase/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { generateReferralInvoicePDF } from "./invoiceDownloader"
 
 const PaymentConfirmation = () => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
-  const [selectedDate, setSelectedDate] = useState('');
+  const [startDate, setStartDate] = useState('');
+const [endDate, setEndDate] = useState('');
+const [showDownloadPopup, setShowDownloadPopup] = useState(false);
+const [selectedDocForDownload, setSelectedDocForDownload] = useState(null);
+
+
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
     name: '',
@@ -71,25 +78,34 @@ const PaymentConfirmation = () => {
 
 
 
- const handleConfirm = async (docId) => {
-  setUpdatingId(docId);
+const handleGroupConfirm = async (group) => {
+  setUpdatingId(group.doctor);
   try {
-    const docRef = doc(db, 'uploads', docId); // updated collection name
-    await updateDoc(docRef, {
-      paymentConfirmed: true,
-      paymentConfirmedByUsername: currentUserInfo.name,
-      paymentConfirmedByUserUid: currentUserInfo.uid,
-      paymentConfirmedAt: new Date(),
+    const updates = group.documents.map(async (docData) => {
+      const docRef = doc(db, 'uploads', docData.id);
+      await updateDoc(docRef, {
+        paymentConfirmed: true,
+        paymentConfirmedByUsername: currentUserInfo.name,
+        paymentConfirmedByUserUid: currentUserInfo.uid,
+        paymentConfirmedAt: new Date(),
+      });
     });
 
-    // Remove the confirmed row from state
-    setData(prev => prev.filter(item => item.id !== docId));
+    await Promise.all(updates);
+
+    setSelectedDocForDownload(group.documents);
+    setShowDownloadPopup(true);
+
+    setData(prev => prev.filter(d => !group.documents.find(gd => gd.id === d.id)));
   } catch (error) {
-    console.error('Error confirming payment:', error);
+    console.error('Error confirming payments:', error);
   } finally {
     setUpdatingId(null);
   }
 };
+
+
+
 
 
 
@@ -123,19 +139,57 @@ const PaymentConfirmation = () => {
 };
 
 const filteredData = useMemo(() => {
-  if (!selectedDate) return data;
+  if (!startDate || !endDate) return data;
+
+  const start = new Date(startDate);
+  const end = new Date(endDate);
 
   return data.filter(doc => {
     const serial = doc['Visit Date Time'];
     if (!serial) return false;
 
     const visitDate = excelDateToJSDate(serial);
-    const visitDateStr = visitDate.toISOString().split('T')[0];
-    const selectedDateStr = new Date(selectedDate).toISOString().split('T')[0];
-
-    return visitDateStr === selectedDateStr;
+    return visitDate >= start && visitDate <= end;
   });
-}, [data, selectedDate]);
+}, [data, startDate, endDate]);
+
+const groupedData = useMemo(() => {
+  const map = new Map();
+
+  for (const row of filteredData) {
+    const doctor = row['Referring Doctor'] || 'Unknown';
+
+    if (!map.has(doctor)) {
+      map.set(doctor, {
+        doctor,
+        documents: [],
+        totalPrice: 0,
+        totalDiscount: 0,
+        netPrice: 0,
+        payable: 0,
+        adjustment: 0,
+        actualPayment: 0,
+        paidAmount: 0,
+        PRO: row['PRO'] || '',
+        approvedBy: row['paidapprovedbyname'] || '',
+        approvedAt: row['paid approved at'] || null,
+      });
+    }
+
+    const group = map.get(doctor);
+    group.documents.push(row);
+    group.totalPrice += row['Total Price'] || 0;
+    group.totalDiscount += row['Total Discount Amount'] || 0;
+    group.netPrice += row['Total Net Price'] || 0;
+    group.payable += row['sDisPayable'] || 0;
+    group.adjustment += row['userSDis'] || 0;
+    group.actualPayment += (row['userSDis'] ?? 0) + (row['sDisPayable'] ?? 0);
+    group.paidAmount += row['paidAmount'] || 0;
+  }
+
+  return Array.from(map.values());
+}, [filteredData]);
+
 
 
   useEffect(() => {
@@ -147,21 +201,34 @@ const filteredData = useMemo(() => {
  return (
   <div className="p-4">
   <div className="flex items-center justify-between mb-6">
-    <h2 className="text-2xl font-semibold text-gray-800">Payment Confirmation</h2>
+  <h2 className="text-2xl font-semibold text-gray-800">Payment Confirmation</h2>
+
+  <div className="flex items-center gap-2">
     <input
       type="date"
-      value={selectedDate}
-      onChange={(e) => setSelectedDate(e.target.value)}
+      value={startDate}
+      onChange={(e) => setStartDate(e.target.value)}
       className="border border-gray-300 rounded px-3 py-2 text-sm"
+      placeholder="Start Date"
+    />
+    <span className="text-gray-500">to</span>
+    <input
+      type="date"
+      value={endDate}
+      onChange={(e) => setEndDate(e.target.value)}
+      className="border border-gray-300 rounded px-3 py-2 text-sm"
+      placeholder="End Date"
     />
   </div>
+</div>
+
   <div className="overflow-auto rounded-lg shadow-md">
     <table className="min-w-full text-sm text-left text-gray-700 border border-gray-200">
       <thead className="bg-gray-300 sticky top-0 z-10 drop-shadow-md">
         <tr>
           {[
-            '#', 'Visit Date', 'Visit ID', 'Patient', 'Sex', 'Item(s)', 'Referring Doctor',
-            'Incentive Group', 'Total Price', 'Discount', 'Net Price', 'Payable Amount',
+            '#', 'Referring Doctor',
+             'Total Price', 'Discount', 'Net Price', 'Payable Amount',
             'Adjustment', 'Actual Payment Amount', 'PRO', 'Paid Amount',
             'Payment Approved By', 'Payment Approved At', 'Confirm'
           ].map((title, i) => (
@@ -175,59 +242,44 @@ const filteredData = useMemo(() => {
         </tr>
       </thead>
       <tbody>
-        {filteredData.map((row, idx) => {
-          const date = row['Visit Date Time']
-            ? excelDateToString(row['Visit Date Time'])
-            : '';
-          const items = (row.discountDetails || []).map(d => d.item).join(', ');
-          const approvedAt = row['paid approved at']?.toDate().toLocaleString('en-IN', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true,
-          });
+        {groupedData.map((group, idx) => {
+  const approvedAt = group.approvedAt?.toDate?.().toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
 
-          const actualPayment = (row['userSDis'] ?? 0) + (row['sDisPayable'] ?? 0);
+  return (
+    <tr key={group.doctor} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}>
+      <td className="border px-3 py-2 text-center">{idx + 1}</td>
+      <td className="border px-3 py-2">{group.doctor}</td>
+      <td className="border px-3 py-2 text-right">{group.totalPrice}</td>
+      <td className="border px-3 py-2 text-right">{group.totalDiscount}</td>
+      <td className="border px-3 py-2 text-right">{group.netPrice}</td>
+      <td className="border px-3 py-2 text-right">{group.payable}</td>
+      <td className="border px-3 py-2 text-right">{group.adjustment}</td>
+      <td className="border px-3 py-2 text-right font-medium text-green-600">
+        {group.actualPayment}
+      </td>
+      <td className="border px-3 py-2">{group.PRO}</td>
+      <td className="border px-3 py-2 text-right">{group.paidAmount}</td>
+      <td className="border px-3 py-2">{group.approvedBy}</td>
+      <td className="border px-3 py-2">{approvedAt}</td>
+      <td className="border px-3 py-2 text-center">
+        <input
+          type="checkbox"
+          disabled={group.documents.every(d => d.paymentConfirmed) || updatingId === group.doctor}
+          onChange={() => handleGroupConfirm(group)}
+          className="w-4 h-4 accent-blue-500"
+        />
+      </td>
+    </tr>
+  );
+})}
 
-          return (
-            <tr
-              key={row.id}
-              className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}
-            >
-              <td className="border border-gray-200 px-3 py-2 text-center">{idx + 1}</td>
-              <td className="border border-gray-200 px-3 py-2">{date}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['Visit ID']}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['Patient Name']}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['Sex']}</td>
-              <td className="border border-gray-200 px-3 py-2">{items}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['Referring Doctor']}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['INCENTIVE_GROUP']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right">{row['Total Price']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right">{row['Total Discount Amount']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right">{row['Total Net Price']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right">{row['sDisPayable']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right">{row['userSDis']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right font-medium text-green-600">
-                {actualPayment}
-              </td>
-              <td className="border border-gray-200 px-3 py-2">{row['PRO']}</td>
-              <td className="border border-gray-200 px-3 py-2 text-right">{row['paidAmount']}</td>
-              <td className="border border-gray-200 px-3 py-2">{row['paidapprovedbyname']}</td>
-              <td className="border border-gray-200 px-3 py-2">{approvedAt}</td>
-              <td className="border border-gray-200 px-3 py-2 text-center">
-                <input
-                  type="checkbox"
-                  checked={!!row.paymentConfirmed}
-                  disabled={row.paymentConfirmed || updatingId === row.id}
-                  onChange={() => handleConfirm(row.id)}
-                  className="w-4 h-4 accent-blue-500"
-                />
-              </td>
-            </tr>
-          );
-        })}
         {data.length === 0 && (
           <tr>
             <td colSpan="19" className="text-center py-6 text-gray-500">
@@ -238,9 +290,44 @@ const filteredData = useMemo(() => {
       </tbody>
     </table>
   </div>
+  {showDownloadPopup && (
+  <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50">
+    <div className="bg-white p-6 rounded-lg shadow-lg w-[300px]">
+      <h3 className="text-lg font-semibold mb-4 text-gray-800">Download Payment Advisory?</h3>
+      <div className="flex justify-end space-x-4">
+        <button
+          onClick={() => {
+            setShowDownloadPopup(false);
+            setSelectedDocForDownload(null);
+          }}
+          className="px-4 py-2 rounded bg-gray-300 hover:bg-gray-400"
+        >
+          Cancel
+        </button>
+       <button
+  onClick={() => {
+    if (selectedDocForDownload && selectedDocForDownload.length) {
+      generateReferralInvoicePDF(selectedDocForDownload);
+    }
+    setShowDownloadPopup(false);
+    setSelectedDocForDownload(null);
+  }}
+  className="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700"
+>
+  {console.log("selected doc for download", selectedDocForDownload)}
+  Download
+</button>
+
+      </div>
+    </div>
+  </div>
+)}
+
 </div>
 
+
 );
+
 
 };
 

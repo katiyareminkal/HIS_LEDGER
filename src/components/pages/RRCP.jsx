@@ -74,6 +74,9 @@ const [endDate, setEndDate] = useState('');
 const [flaggedCount, setFlaggedCount] = useState(0);
 const [flaggedData, setFlaggedData] = useState([]);
 
+const [editedRMP, setEditedRMP] = useState({});
+
+
 const [visibleCount, setVisibleCount] = useState(20);
 useEffect(() => {
   setVisibleCount(20);
@@ -1388,6 +1391,22 @@ const handleSubmitNewDoctor = async () => {
     }
   };
 
+  const handleSaveRMP = async (docData) => {
+  const newRMP = editedRMP[docData.id];
+  if (!newRMP) return;
+
+  try {
+    await updateDoc(doc(db, 'uploads', docData.id), {
+      RMP: newRMP,
+    });
+
+    // Optional: Refresh or update local data
+    console.log(`RMP updated for ${docData.id}`);
+  } catch (error) {
+    console.error('Failed to update RMP:', error);
+  }
+};
+
 
 const excelDateToJSDate = (serial) => {
   const utc_days = Math.floor(serial - 25569);
@@ -1545,7 +1564,24 @@ const excelDateToJSDate = (serial) => {
                     )}
                   </td>
                   <td className="border px-2 py-1 whitespace-pre-wrap break-words">{doc['Notes'] || '-'}</td>
-                  <td className="border px-2 py-1">{doc['RMP'] || '-'}</td>
+                  <td className="border px-2 py-1">
+  {activeTab === 'self' ? (
+    <input
+      type="text"
+      value={editedRMP[doc.id] ?? doc['RMP'] ?? ''}
+      onChange={(e) =>
+        setEditedRMP((prev) => ({
+          ...prev,
+          [doc.id]: e.target.value,
+        }))
+      }
+      className="w-28 border rounded px-2 py-1 text-xs"
+    />
+  ) : (
+    doc['RMP'] || '-'
+  )}
+</td>
+
                   <td className="border px-2 py-1">{doc['# billable items']}</td>
                   <td className="border px-2 py-1">{doc['Billable Items']}</td>
                   <td className="border px-2 py-1">{doc['Visit Description']}</td>
@@ -1589,17 +1625,24 @@ const excelDateToJSDate = (serial) => {
                       <td className="border px-2 py-1">{status}</td>
                       <td className="border px-2 py-1">{date}</td>
                       <td className="border px-2 py-1">
-                        {activeTab === 'empty' ? (
-                          <button
-                            onClick={() => handleSaveRefDoctor(doc)}
-                            className="bg-black text-white px-2 py-1 rounded text-xs hover:bg-blue-700"
-                          >
-                            Save
-                          </button>
-                        ) : (
-                          '-')
-                        }
-                      </td>
+  {(activeTab === 'empty' || activeTab === 'self') ? (
+    <button
+      onClick={() => {
+        if (activeTab === 'empty') {
+          handleSaveRefDoctor(doc);
+        } else if (activeTab === 'self') {
+          handleSaveRMP(doc);
+        }
+      }}
+      className="bg-black text-white px-2 py-1 rounded text-xs hover:bg-blue-700"
+    >
+      Save
+    </button>
+  ) : (
+    '-'
+  )}
+</td>
+
                       {activeTab === 'unmatched' && (
   <td className="border px-2 py-1 relative z-50"> {/* relative to position portal properly */}
     <div className="z-50">
