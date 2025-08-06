@@ -75,6 +75,8 @@ const [flaggedCount, setFlaggedCount] = useState(0);
 const [flaggedData, setFlaggedData] = useState([]);
 
 const [editedRMP, setEditedRMP] = useState({});
+const [editedPRO, setEditedPRO] = useState({});
+
 
 
 const [visibleCount, setVisibleCount] = useState(20);
@@ -229,7 +231,7 @@ const doctorList = doctorSnapshot.docs
         const uploadData = uploadDoc.data();
 
         // Skip if already processed
-        if (uploadData.processedStatus) continue;
+       if (uploadData.discountStatus === 'matched') continue;
 
          const {
     'Total Price': totalPrice,
@@ -292,10 +294,11 @@ const doctorList = doctorSnapshot.docs
           const proFromNotes = extractProFromNotes(notes);
 
           batch.update(doc(db, 'uploads', uploadDoc.id), {
+            
             processedStatus: 'matched',
             matched: true,
             Doctor: referringDoctor,
-            PRO: proFromNotes,
+            PRO: getField(doctorInfo, 'PRESENT PRO') || 'NA',
             INCENTIVE_GROUP: getField(doctorInfo, 'INCENTIVE GROUP') || null,
             INCENTIVE_CYCLE: getField(doctorInfo, 'INCENTIVE CYCLE') || null,
             PRESENT_PRO: getField(doctorInfo, 'PRESENT PRO') || null,
@@ -580,7 +583,7 @@ const discountList = discountSnapshot.docs
     // 3️⃣ Download the combined workbook
     XLSX.writeFile(workbook, 'Unmatched_Doctors_and_Billable_Items.xlsx');
   };
-
+//comment this
   useEffect(() => {
     const fetchPROs = async () => {
       const snapshot = await getDocs(collection(db, 'PRO'));
@@ -1366,46 +1369,65 @@ const handleSubmitNewDoctor = async () => {
 
 
   const handleSaveRefDoctor = async (doc) => {
-    console.log("doc", doc);
+  console.log("doc", doc);
 
-    const newName = editedRefDoctors[doc.id];
-    if (!newName || newName === doc['Referring Doctor']) return;
+  const newRefDoctor = editedRefDoctors[doc.id];
+  const newRMP = editedRMP[doc.id];
 
-    // Debug check for safety
-    if (doc.processedStatus !== 'empty') {
-      console.warn(`⚠️ Document ${doc.id} has processedStatus "${doc.processedStatus}", expected "empty"`);
+  const refDoctorChanged = newRefDoctor && newRefDoctor !== doc['Referring Doctor'];
+  const rmpChanged = newRMP && newRMP !== doc['RMP'];
+
+  if (!refDoctorChanged && !rmpChanged) return;
+
+  if (doc.processedStatus !== 'empty') {
+    console.warn(`⚠️ Document ${doc.id} has processedStatus "${doc.processedStatus}", expected "empty"`);
+  }
+
+  try {
+    const ref = docRef(db, 'uploads', doc.id);
+    const updateData = {
+      require_approval: true,
+      referringDoctorNameAddedByName: currentUserInfo.name,
+      referringDoctorNameAddedByUid: currentUserInfo.uid,
+    };
+
+    if (refDoctorChanged) {
+      updateData['Referring Doctor_new'] = newRefDoctor;
     }
 
-    try {
-      const ref = docRef(db, 'uploads', doc.id);
-      await updateDoc(ref, {
-        'Referring Doctor_new': newName,
-        require_approval: true,
-        referringDoctorNameAddedByName: currentUserInfo.name,
-        referringDoctorNameAddedByUid: currentUserInfo.uid,
-      });
-      alert("Referring doctor added");
-    } catch (error) {
-      console.error('Error updating referring doctor:', error);
-      alert("Failed to update referring doctor.");
+    if (rmpChanged) {
+      updateData['RMP'] = newRMP; // ✅ Direct update instead of RMP_new
     }
-  };
+
+    await updateDoc(ref, updateData);
+    alert("Referring doctor and/or RMP updated");
+  } catch (error) {
+    console.error('Error updating referring doctor or RMP:', error);
+    alert("Failed to update referring doctor or RMP.");
+  }
+};
+
 
   const handleSaveRMP = async (docData) => {
   const newRMP = editedRMP[docData.id];
-  if (!newRMP) return;
+  const newPRO = editedPRO[docData.id];
+
+  // Skip if neither field is updated
+  if (!newRMP && !newPRO) return;
+
+  const updatePayload = {};
+  if (newRMP) updatePayload.RMP = newRMP;
+  if (newPRO) updatePayload.PRO = newPRO;
 
   try {
-    await updateDoc(doc(db, 'uploads', docData.id), {
-      RMP: newRMP,
-    });
+    await updateDoc(doc(db, 'uploads', docData.id), updatePayload);
 
-    // Optional: Refresh or update local data
-    console.log(`RMP updated for ${docData.id}`);
+    console.log(`RMP/PRO updated for ${docData.id}`);
   } catch (error) {
-    console.error('Failed to update RMP:', error);
+    console.error('Failed to update RMP/PRO:', error);
   }
 };
+
 
 
 const excelDateToJSDate = (serial) => {
@@ -1440,10 +1462,139 @@ const excelDateToJSDate = (serial) => {
     return `${day}/${month}/${year}, ${time}`;
   };
 
+  const getFilteredDataForTab = (tabName) => {
+  let data;
+  if (tabName === 'matched') {
+    data = matchedData.filter(doc => doc.status === 'matched');
+  } else if (tabName === 'unmatched') {
+    data = matchedData.filter(doc => doc.status === 'unmatched');
+  } else if (tabName === 'unmatchedDoctor') {
+    data = unmatchedDoctorData;
+  } else if (tabName === 'self') {
+    data = selfData;
+  } else if (tabName === 'empty') {
+    data = emptyData;
+  } else if (tabName === 'delayCashier') {
+    data = delayByCashierData;
+  } else if (tabName === 'delayProToDoctor') {
+    data = delayByProToDoctorData;
+  } else if (tabName === 'flagged') {
+    data = flaggedData;
+  } else {
+    data = [];
+  }
+
+  // Apply date range filter
+  if (startDate || endDate) {
+    data = data.filter(doc => {
+      const serial = doc['Visit Date Time'];
+      if (!serial) return false;
+      const visitDate = excelDateToJSDate(serial);
+      const visitDateStr = visitDate.toISOString().split('T')[0];
+
+      const startStr = startDate ? new Date(startDate).toISOString().split('T')[0] : null;
+      const endStr = endDate ? new Date(endDate).toISOString().split('T')[0] : null;
+
+      if (startStr && visitDateStr < startStr) return false;
+      if (endStr && visitDateStr > endStr) return false;
+      return true;
+    });
+  }
+
+  // Apply column filters
+  return data.filter(doc => {
+    if (Object.keys(filters).length === 0) return true;
+    return Object.keys(filters).every(col => {
+      const filterValues = filters[col];
+      if (!filterValues || filterValues.length === 0) return false;
+      const value = doc[col] || '';
+      return filterValues.includes(value);
+    });
+  }).sort((a, b) => {
+    const serialA = parseInt(a['#'], 10) || 0;
+    const serialB = parseInt(b['#'], 10) || 0;
+    return serialA - serialB;
+  });
+};
+
+
+ const dateFields = [
+  'Last Payment Date Time',
+  'Visit Date Time',
+  'Earliest Payment Date Time',
+  'Last Receipt Date Time',
+];
+
+const handleDownloadExcel = () => {
+  const workbook = XLSX.utils.book_new();
+
+  const tabNames = [
+    'matched',
+    'unmatched',
+    'unmatchedDoctor',
+    'delayCashier',
+    'delayProToDoctor',
+    'flagged',
+    'empty',
+    'self',
+  ];
+
+  tabNames.forEach((tabName) => {
+    const filteredData = getFilteredDataForTab(tabName);
+    if (!Array.isArray(filteredData) || filteredData.length === 0) return;
+
+    // Clean and convert data
+    const cleanData = filteredData.map(row => {
+      const cleaned = {};
+      for (const key in row) {
+        let value = row[key];
+
+        // Convert Excel date serials to JS Date objects for known fields
+        if (dateFields.includes(key) && typeof value === 'number') {
+          value = excelDateToJSDate(value); // convert to JS Date
+        } else if (typeof value === 'object' && value !== null) {
+          value = JSON.stringify(value);
+        } else {
+          value = value ?? '';
+        }
+
+        cleaned[key] = value;
+      }
+      return cleaned;
+    });
+
+    // Create worksheet
+    const worksheet = XLSX.utils.json_to_sheet(cleanData);
+
+    // Apply date format to date columns
+    const columnHeaders = Object.keys(cleanData[0] || {});
+    columnHeaders.forEach((key, colIndex) => {
+      if (dateFields.includes(key)) {
+        const colLetter = XLSX.utils.encode_col(colIndex);
+        for (let row = 1; row <= cleanData.length; row++) {
+          const cellRef = `${colLetter}${row + 1}`;
+          const cell = worksheet[cellRef];
+          if (cell && cell.v instanceof Date) {
+            cell.t = 'd'; // type: date
+            cell.z = 'dd/mm/yyyy hh:mm'; // Excel format
+          }
+        }
+      }
+    });
+
+    XLSX.utils.book_append_sheet(workbook, worksheet, tabName);
+  });
+
+  XLSX.writeFile(workbook, 'All_Doctor_Data.xlsx');
+};
+
+
+
   const renderTable = () => {
   const filtered = filterData();
   const baseColumns  = [
     { key: '#', label: 'Sr.No' },
+    { key: 'Patient ID', label: 'Patient ID' },
     { key: 'Patient Name', label: 'Patient Name' },
     { key: 'Referring Doctor', label: 'Referring Doctor' },
     { key: 'Doctor', label: 'Doctor' },
@@ -1529,6 +1680,7 @@ const excelDateToJSDate = (serial) => {
               return (
                 <tr key={doc.id}>
                   <td className="border px-2 py-1">{serialNo}</td>
+                  <td className="border px-2 py-1">{doc['Patient ID']}</td>
                   <td className="border px-2 py-1">{doc['Patient Name']}</td>
                   <td className="border px-2 py-1">
                     {activeTab === 'empty' ? (
@@ -1544,28 +1696,27 @@ const excelDateToJSDate = (serial) => {
                   </td>
                   <td className="border px-2 py-1">{doc['Doctor']}</td>
                   <td className="border px-2 py-1">
-                    {activeTab === 'matched' ? (
-                      doc.approved ? (
-                        doc['PRO'] || '-'
-                      ) : (
-                        <select
-                          value={selectedPRO[doc.id] || doc['PRO'] || ''}
-                          onChange={(e) => handlePROChange(doc.id, e.target.value)}
-                          className="w-full border border-gray-300 rounded-md px-2 py-1 text-xs mt-1 focus:outline-none focus:ring-1 focus:ring-black bg-white"
-                        >
-                          <option value="">Select PRO</option>
-                          {proNames.map((pro, idx) => (
-                            <option key={idx} value={pro}>{pro}</option>
-                          ))}
-                        </select>
-                      )
-                    ) : (
-                      doc['PRO'] || '-'
-                    )}
-                  </td>
+  {activeTab === 'self' && !doc['PRO'] ? (
+    <input
+      type="text"
+      value={editedPRO[doc.id] ?? ''}
+      onChange={(e) =>
+        setEditedPRO((prev) => ({
+          ...prev,
+          [doc.id]: e.target.value,
+        }))
+      }
+      className="w-28 border rounded px-2 py-1 text-xs"
+      placeholder="Enter PRO"
+    />
+  ) : (
+    doc['PRO'] || '-'
+  )}
+</td>
+
                   <td className="border px-2 py-1 whitespace-pre-wrap break-words">{doc['Notes'] || '-'}</td>
                   <td className="border px-2 py-1">
-  {activeTab === 'self' ? (
+  {(activeTab === 'self' || activeTab === 'empty') ? (
     <input
       type="text"
       value={editedRMP[doc.id] ?? doc['RMP'] ?? ''}
@@ -1817,6 +1968,13 @@ const excelDateToJSDate = (serial) => {
   >
     {loading ? 'Processing...' : 'Process Data'}
   </button>
+  <button
+  onClick={handleDownloadExcel}
+  className="px-4 py-2 rounded bg-gray-500 hover:bg-green-700 text-white"
+>
+  Download Data
+</button>
+
 </div>
 
 </div>

@@ -18,6 +18,8 @@ const ReferenceTables = () => {
 const [filterDropdownOpen, setFilterDropdownOpen] = useState(null);
 const [searchText, setSearchText] = useState('');
 const [modalitiesList, setModalitiesList] = useState([]);
+const [visibleRows, setVisibleRows] = useState(20);
+
 
 
 const filteredData = editableData.filter((row) =>
@@ -879,7 +881,7 @@ const getUniqueValues = (key) => {
         </tr>
       </thead>
       <tbody>
-  {filteredData.map((row, rowIndex) => {
+ {filteredData.slice(0, visibleRows).map((row, rowIndex) => {
     const isEditing = editingRowId === row.id;
 
     return (
@@ -929,8 +931,25 @@ const getUniqueValues = (key) => {
 </td>
 
       </tr>
+      
     );
   })}
+  {visibleRows < filteredData.length && (
+    <tr>
+      <td
+        colSpan={columnKeys.length + 1}
+        className="text-center  py-4 border-t"
+      >
+        <button
+          onClick={() => setVisibleRows((prev) => prev + 20)}
+          className="bg-black hover:bg-blue-600 text-white px-4 py-2 rounded"
+        >
+          Load More
+        </button>
+      </td>
+    </tr>
+  )}
+  
 </tbody>
 
     </table>
