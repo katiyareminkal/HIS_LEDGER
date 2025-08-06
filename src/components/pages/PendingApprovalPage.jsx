@@ -150,7 +150,7 @@ const PendingApprovalPage = () => {
       const updateData = {};
       const deleteFields = {};
 
-      if (isAdjustment && userSDis > 0) {
+      if (isAdjustment) {
         updateData.approved = true;
         updateData.approvalTimestamp = serverTimestamp();
         updateData.approvedbyname = currentUserInfo?.name || '';

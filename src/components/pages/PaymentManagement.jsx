@@ -781,14 +781,17 @@ const handleSaveSingleRow = async (doc) => {
                     <td className="border px-2 py-1">{doc['Doctor']}</td>
                     <td className="border px-2 py-1">{doc['Billable Items']}</td>
                     <td className="border px-2 py-1">{doc['Visit Description']}</td>
-                    <td className="border px-2 py-1">{doc['Total Price']}</td>
-                    <td className="border px-2 py-1">{doc['Total Discount Amount']}</td>
-                    <td className="border px-2 py-1">{doc['Total Net Price']}</td>
+                    <td className="border px-2 py-1">{Math.round(doc['Total Price'])}</td>
+<td className="border px-2 py-1">{Math.round(doc['Total Discount Amount'])}</td>
+<td className="border px-2 py-1">{Math.round(doc['Total Net Price'])}</td>
+
                     <td className="border px-2 py-1">{doc['INCENTIVE_GROUP']}</td>
                     <td className="border px-2 py-1">{doc.discountPrice === null ? '0' : doc.discountPrice}</td>
-                    <td className="border px-2 py-1">{doc.sDisPayable === null ? 'N/A' : doc.sDisPayable}</td>
+                    <td className="border px-2 py-1">
+  {doc.sDisPayable === null ? 'N/A' : Math.round(doc.sDisPayable)}
+</td>
                     <td className="border px-2 py-1">{doc.userSDis || 'N/A'}</td>
-                    <td className="border px-2 py-1">{difference}</td>
+                    <td className="border px-2 py-1">{Math.round(difference)}</td>
                     <td className="border px-2 py-1">
   {Math.floor(difference - (doc['paid approved'] === true ? Number(doc.paidAmount || 0) : 0))}
 </td>
