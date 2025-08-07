@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { db, storage, ref, uploadBytesResumable , auth} from '../../Firebase/firebase';
-import { writeBatch, doc, getDoc, getDocs, collection, updateDoc, addDoc , setDoc } from 'firebase/firestore';
+import { writeBatch, doc, getDoc, getDocs, collection, updateDoc, addDoc , setDoc , query, where, documentId} from 'firebase/firestore';
 import { getDownloadURL } from 'firebase/storage'; // Use directly from firebase/storage
 import { onAuthStateChanged } from 'firebase/auth';
 
