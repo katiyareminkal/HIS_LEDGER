@@ -113,6 +113,8 @@ useEffect(() => {
     return () => unsubscribe();
   }, []);
 
+
+
   useEffect(() => {
   const fetchDoctorMaster = async () => {
     const q = query(
@@ -138,8 +140,179 @@ useEffect(() => {
   fetchDoctorMaster();
 }, []);
 
+ const fetchAllData = async () => {
+      try {
+        setLoading(true);
 
-console.log("doctor master list", doctorMasterList)
+        const uploadsSnapshot = await getDocs(collection(db, 'uploads'));
+        const allData = uploadsSnapshot.docs.map(doc => {
+  const data = doc.data();
+  return {
+    id: doc.id,
+    ...data,
+    'Visit Date Time': data['Visit Date Time'] ? excelDateToString(data['Visit Date Time']) : ''
+  };
+});
+
+
+        // Separate data based on processedStatus
+        const matchedRecords = allData.filter(doc => doc.processedStatus === 'matched');
+        const unmatchedDoctorRecords = allData.filter(doc => doc.processedStatus === 'unmatchedDoctor');
+        const selfRecords = allData.filter(doc => doc.processedStatus === 'self');
+        const emptyRecords = allData.filter(doc => doc.processedStatus === 'empty');
+        const flaggedRecords = allData.filter(doc => doc.processedStatus === 'flagged');
+
+
+        let fullyMatchedWithDiscount = 0;
+        let fullyMatchedDiscountNull = 0;
+        let unmatchedInMatched = 0;
+        const matchedResult = [];
+
+        // Delay tab data
+        const matchedDelayCashier = [];
+        const matchedDelayProToDoctor = [];
+        const now = new Date();
+
+        matchedRecords.forEach(doc => {
+          const items = doc.discountDetails || [];
+
+          // --- Existing logic for matched/unmatched discount
+          if (doc.discountStatus === 'unmatched' || items.length === 0) {
+            unmatchedInMatched++;
+            matchedResult.push({ ...doc, status: 'unmatched' });
+          } else {
+            if (doc.discountPrice === null) {
+              fullyMatchedDiscountNull++;
+            } else {
+              fullyMatchedWithDiscount++;
+            }
+            matchedResult.push({ ...doc, status: 'matched' });
+          }
+
+          // --- Delay by Cashier logic
+          const paidAmountAddedAt = doc['paid amount added at'];
+          if (
+            doc['paid approved'] === false &&
+            paidAmountAddedAt &&
+            now - new Date(paidAmountAddedAt) > 24 * 60 * 60 * 1000
+          ) {
+            matchedDelayCashier.push(doc);
+          }
+
+          // --- Delay by PRO to Doctor logic
+          const paidApprovedAtRaw = doc['paid approved at'];
+          let paidApprovedAt;
+
+          if (paidApprovedAtRaw instanceof Date) {
+            paidApprovedAt = paidApprovedAtRaw;
+          } else if (typeof paidApprovedAtRaw?.toDate === 'function') {
+            // Firestore Timestamp object
+            paidApprovedAt = paidApprovedAtRaw.toDate();
+          } else if (typeof paidApprovedAtRaw === 'string') {
+            // Fix format like: "18 July 2025 at 21:43:50 UTC+5:30"
+            const cleanedDateStr = paidApprovedAtRaw.replace(' at', '');
+            paidApprovedAt = new Date(cleanedDateStr);
+          }
+
+          if (
+            doc['paid approved'] === true &&
+            !doc['paymentConfirm'] &&
+            paidApprovedAt instanceof Date &&
+            !isNaN(paidApprovedAt.getTime()) &&
+            Date.now() - paidApprovedAt.getTime() > 24 * 60 * 60 * 1000
+          ) {
+            matchedDelayProToDoctor.push(doc);
+          }
+        });
+
+        console.log('========== BREAKUP (RRCP) ==========');
+        console.log(`🗂️ Total Records in uploads: ${allData.length}`);
+        console.log(`✅ Fully Matched (Discount Found): ${fullyMatchedWithDiscount}`);
+        console.log(`⚠️ Fully Matched (Discount NULL at Doc Level): ${fullyMatchedDiscountNull}`);
+        console.log(`❌ Unmatched (No discountDetails): ${unmatchedInMatched}`);
+        console.log("Cashier Delay JSON:", JSON.stringify(matchedDelayCashier, null, 2));
+        console.log("PRO to Doctor Delay JSON:", JSON.stringify(matchedDelayProToDoctor, null, 2));
+        console.log('=====================================');
+
+        setMatchedData(matchedResult);
+        setMatchedCount(fullyMatchedWithDiscount + fullyMatchedDiscountNull);
+        setPartialCount(unmatchedInMatched);
+        setDoctorUnmatchedData(unmatchedDoctorRecords);
+        setUnmatchedDoctorCount(unmatchedDoctorRecords.length);
+        setSelfData(selfRecords);
+        setSelfCount(selfRecords.length);
+        setEmptyData(emptyRecords);
+        setEmptyCount(emptyRecords.length);
+
+        // NEW STATE SETTERS for Delay tabs
+        setDelayByCashierData(matchedDelayCashier);
+        setDelayByProToDoctorData(matchedDelayProToDoctor);
+
+        setFlaggedData(flaggedRecords);
+setFlaggedCount(flaggedRecords.length);
+
+        // Initial filter options based on default tab
+        const updateFilterOptions = () => {
+          const columns = [
+            '#', 'Patient ID', 'Patient Name', 'Referring Doctor', 'Doctor', 'PRO', 'Notes', 'RMP',
+            'Items', 'Billable Items', 'Visit Description', 'Total Price', 'Total Discount Amount',
+            'Total Net Price', 'INCENTIVE_GROUP', 'discountPrice', 'sDisPayable', 'userSDis', 'Visit Date Time'
+          ];
+          const options = {};
+          let dataSource;
+          switch (activeTab) {
+            case 'matched':
+              dataSource = matchedResult.filter(doc => doc.status === 'matched');
+              break;
+            case 'unmatched':
+              dataSource = matchedResult.filter(doc => doc.status === 'unmatched');
+              break;
+            case 'unmatchedDoctor':
+              dataSource = unmatchedDoctorRecords;
+              break;
+            case 'self':
+              dataSource = selfRecords;
+              break;
+            case 'empty':
+              dataSource = emptyRecords;
+              break;
+            case 'delayCashier':
+              dataSource = matchedDelayCashier;
+              break;
+            case 'delayProToDoctor':
+              dataSource = matchedDelayProToDoctor;
+              break;
+              case 'flagged':
+  dataSource = flaggedRecords;
+  break;
+            default:
+              dataSource = [];
+          }
+
+          columns.forEach(col => {
+  const values = [...new Set(dataSource.map(doc => doc[col] || ''))]
+    .filter(val => val !== '' && val !== null && val !== undefined)
+    .sort();
+
+  options[col] = values.map(val => ({
+    value: col === 'Visit Date Time' ? excelDateToString(val) : val,
+    selected: true
+  }));
+});
+
+
+          setFilterOptions(options);
+        };
+
+        updateFilterOptions();
+      } catch (err) {
+        console.error('Error:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+// console.log("doctor master list", doctorMasterList)
 const handleDoctorMappingChange = (docId, selectedValue) => {
   setSelectedDoctorMapping(prev => ({ ...prev, [docId]: selectedValue }));
 };
@@ -231,7 +404,7 @@ const doctorList = doctorSnapshot.docs
         const uploadData = uploadDoc.data();
 
         // Skip if already processed
-       if (uploadData.discountStatus === 'matched') continue;
+        if (uploadData.matched == true) continue;
 
          const {
     'Total Price': totalPrice,
@@ -277,11 +450,11 @@ const doctorList = doctorSnapshot.docs
 
           batch.update(doc(db, 'uploads', uploadDoc.id), {
             processedStatus: 'self',
-            matched: false,
+            matched: true,
             reason: 'SELF',
             selfAddedAt: now,
-            RMPName: RMP,
-            PRO: PRO,
+            //RMPName: '',
+            //PRO: '',
           });
           selfCount++;
           continue;
@@ -536,6 +709,7 @@ const discountList = discountSnapshot.docs
       }
 
       console.log('============================');
+      fetchAllData()
 
     } catch (error) {
       console.error('Error in handleAddDiscountPrices:', error);
@@ -596,166 +770,11 @@ const discountList = discountSnapshot.docs
     fetchPROs();
   }, []);
 
+ 
+
   // Updated to fetch all data from uploads collection only
   useEffect(() => {
-    const fetchAllData = async () => {
-      try {
-        setLoading(true);
-
-        const uploadsSnapshot = await getDocs(collection(db, 'uploads'));
-        const allData = uploadsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-
-        // Separate data based on processedStatus
-        const matchedRecords = allData.filter(doc => doc.processedStatus === 'matched');
-        const unmatchedDoctorRecords = allData.filter(doc => doc.processedStatus === 'unmatchedDoctor');
-        const selfRecords = allData.filter(doc => doc.processedStatus === 'self');
-        const emptyRecords = allData.filter(doc => doc.processedStatus === 'empty');
-        const flaggedRecords = allData.filter(doc => doc.processedStatus === 'flagged');
-
-
-        let fullyMatchedWithDiscount = 0;
-        let fullyMatchedDiscountNull = 0;
-        let unmatchedInMatched = 0;
-        const matchedResult = [];
-
-        // Delay tab data
-        const matchedDelayCashier = [];
-        const matchedDelayProToDoctor = [];
-        const now = new Date();
-
-        matchedRecords.forEach(doc => {
-          const items = doc.discountDetails || [];
-
-          // --- Existing logic for matched/unmatched discount
-          if (doc.discountStatus === 'unmatched' || items.length === 0) {
-            unmatchedInMatched++;
-            matchedResult.push({ ...doc, status: 'unmatched' });
-          } else {
-            if (doc.discountPrice === null) {
-              fullyMatchedDiscountNull++;
-            } else {
-              fullyMatchedWithDiscount++;
-            }
-            matchedResult.push({ ...doc, status: 'matched' });
-          }
-
-          // --- Delay by Cashier logic
-          const paidAmountAddedAt = doc['paid amount added at'];
-          if (
-            doc['paid approved'] === false &&
-            paidAmountAddedAt &&
-            now - new Date(paidAmountAddedAt) > 24 * 60 * 60 * 1000
-          ) {
-            matchedDelayCashier.push(doc);
-          }
-
-          // --- Delay by PRO to Doctor logic
-          const paidApprovedAtRaw = doc['paid approved at'];
-          let paidApprovedAt;
-
-          if (paidApprovedAtRaw instanceof Date) {
-            paidApprovedAt = paidApprovedAtRaw;
-          } else if (typeof paidApprovedAtRaw?.toDate === 'function') {
-            // Firestore Timestamp object
-            paidApprovedAt = paidApprovedAtRaw.toDate();
-          } else if (typeof paidApprovedAtRaw === 'string') {
-            // Fix format like: "18 July 2025 at 21:43:50 UTC+5:30"
-            const cleanedDateStr = paidApprovedAtRaw.replace(' at', '');
-            paidApprovedAt = new Date(cleanedDateStr);
-          }
-
-          if (
-            doc['paid approved'] === true &&
-            !doc['paymentConfirm'] &&
-            paidApprovedAt instanceof Date &&
-            !isNaN(paidApprovedAt.getTime()) &&
-            Date.now() - paidApprovedAt.getTime() > 24 * 60 * 60 * 1000
-          ) {
-            matchedDelayProToDoctor.push(doc);
-          }
-        });
-
-        console.log('========== BREAKUP (RRCP) ==========');
-        console.log(`🗂️ Total Records in uploads: ${allData.length}`);
-        console.log(`✅ Fully Matched (Discount Found): ${fullyMatchedWithDiscount}`);
-        console.log(`⚠️ Fully Matched (Discount NULL at Doc Level): ${fullyMatchedDiscountNull}`);
-        console.log(`❌ Unmatched (No discountDetails): ${unmatchedInMatched}`);
-        console.log("Cashier Delay JSON:", JSON.stringify(matchedDelayCashier, null, 2));
-        console.log("PRO to Doctor Delay JSON:", JSON.stringify(matchedDelayProToDoctor, null, 2));
-        console.log('=====================================');
-
-        setMatchedData(matchedResult);
-        setMatchedCount(fullyMatchedWithDiscount + fullyMatchedDiscountNull);
-        setPartialCount(unmatchedInMatched);
-        setDoctorUnmatchedData(unmatchedDoctorRecords);
-        setUnmatchedDoctorCount(unmatchedDoctorRecords.length);
-        setSelfData(selfRecords);
-        setSelfCount(selfRecords.length);
-        setEmptyData(emptyRecords);
-        setEmptyCount(emptyRecords.length);
-
-        // NEW STATE SETTERS for Delay tabs
-        setDelayByCashierData(matchedDelayCashier);
-        setDelayByProToDoctorData(matchedDelayProToDoctor);
-
-        setFlaggedData(flaggedRecords);
-setFlaggedCount(flaggedRecords.length);
-
-        // Initial filter options based on default tab
-        const updateFilterOptions = () => {
-          const columns = [
-            '#', 'Patient ID', 'Patient Name', 'Referring Doctor', 'Doctor', 'PRO', 'Notes', 'RMP',
-            'Items', 'Billable Items', 'Visit Description', 'Total Price', 'Total Discount Amount',
-            'Total Net Price', 'INCENTIVE_GROUP', 'discountPrice', 'sDisPayable', 'userSDis', 'Visit Date Time'
-          ];
-          const options = {};
-          let dataSource;
-          switch (activeTab) {
-            case 'matched':
-              dataSource = matchedResult.filter(doc => doc.status === 'matched');
-              break;
-            case 'unmatched':
-              dataSource = matchedResult.filter(doc => doc.status === 'unmatched');
-              break;
-            case 'unmatchedDoctor':
-              dataSource = unmatchedDoctorRecords;
-              break;
-            case 'self':
-              dataSource = selfRecords;
-              break;
-            case 'empty':
-              dataSource = emptyRecords;
-              break;
-            case 'delayCashier':
-              dataSource = matchedDelayCashier;
-              break;
-            case 'delayProToDoctor':
-              dataSource = matchedDelayProToDoctor;
-              break;
-              case 'flagged':
-  dataSource = flaggedRecords;
-  break;
-            default:
-              dataSource = [];
-          }
-
-          columns.forEach(col => {
-            const values = [...new Set(dataSource.map(doc => doc[col] || ''))]
-              .filter(val => val !== '' && val !== null && val !== undefined)
-              .sort();
-            options[col] = values.map(val => ({ value: val, selected: true }));
-          });
-
-          setFilterOptions(options);
-        };
-
-        updateFilterOptions();
-      } catch (err) {
-        console.error('Error:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
+    
 
     fetchAllData();
   }, []);
@@ -819,8 +838,10 @@ setFlaggedCount(flaggedRecords.length);
 
 
 
-  const filterData = () => {
+const filterData = () => {
   let data;
+
+  // Choose dataset based on activeTab
   if (activeTab === 'matched') {
     data = matchedData.filter(doc => doc.status === 'matched');
   } else if (activeTab === 'unmatched') {
@@ -841,40 +862,57 @@ setFlaggedCount(flaggedRecords.length);
     data = [];
   }
 
-  // 🔽 Apply date range filter if startDate or endDate exists
+  // Utility: Parse "DD/MM/YYYY" to "YYYY-MM-DD"
+  const formatDDMMYYYYtoYYYYMMDD = (str) => {
+    const [day, month, year] = str.split('/');
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  };
+
+  // Filter by date range
   if (startDate || endDate) {
     data = data.filter(doc => {
-      const serial = doc['Visit Date Time'];
-      if (!serial) return false;
+      const rawDate = doc['Visit Date Time']; // e.g. "02/08/2025"
+      if (!rawDate) return false;
 
-      const visitDate = excelDateToJSDate(serial);
-      const visitDateStr = visitDate.toISOString().split('T')[0];
+      const formattedVisitDate = formatDDMMYYYYtoYYYYMMDD(rawDate);
 
-      const startStr = startDate ? new Date(startDate).toISOString().split('T')[0] : null;
-      const endStr = endDate ? new Date(endDate).toISOString().split('T')[0] : null;
+      if (startDate && formattedVisitDate < startDate) return false;
+      if (endDate && formattedVisitDate > endDate) return false;
 
-      if (startStr && visitDateStr < startStr) return false;
-      if (endStr && visitDateStr > endStr) return false;
       return true;
     });
   }
 
-  return data
-    .filter(doc => {
-      if (Object.keys(filters).length === 0) return true;
-      return Object.keys(filters).every(col => {
-        const filterValues = filters[col];
-        if (!filterValues || filterValues.length === 0) return false;
-        const value = doc[col] || '';
-        return filterValues.includes(value);
-      });
-    })
-    .sort((a, b) => {
-      const serialA = parseInt(a['#'], 10) || 0;
-      const serialB = parseInt(b['#'], 10) || 0;
-      return serialA - serialB;
+  // Filter by column filters
+  const filteredData = data.filter(doc => {
+    if (Object.keys(filters).length === 0) return true;
+    return Object.keys(filters).every(col => {
+      const filterValues = filters[col];
+      if (!filterValues || filterValues.length === 0) return false;
+      const value = doc[col] || '';
+      return filterValues.includes(value);
     });
+  });
+
+  // Improved sorting - handle undefined/null # values better
+   // Sort by Visit Date Time (latest to oldest)
+  return filteredData.sort((a, b) => {
+    const parseDate = (str) => {
+      if (!str) return 0;
+      const [day, month, year] = str.split('/');
+      return new Date(`${year}-${month}-${day}`).getTime();
+    };
+
+    const dateA = parseDate(a['Visit Date Time']);
+    const dateB = parseDate(b['Visit Date Time']);
+
+    return dateB - dateA; // Descending (latest first)
+  });
+
 };
+
+
+
 
 
   const handleRefDoctorChange = (id, value) => {
@@ -1417,15 +1455,19 @@ const handleSubmitNewDoctor = async () => {
 
   const updatePayload = {};
   if (newRMP) updatePayload.RMP = newRMP;
-  if (newPRO) updatePayload.PRO = newPRO;
+  if (newPRO) updatePayload.PRO_new = newPRO;
+
 
   try {
     await updateDoc(doc(db, 'uploads', docData.id), updatePayload);
 
     console.log(`RMP/PRO updated for ${docData.id}`);
+  
+
   } catch (error) {
     console.error('Failed to update RMP/PRO:', error);
   }
+
 };
 
 
@@ -1445,22 +1487,18 @@ const excelDateToJSDate = (serial) => {
 
 
   const excelDateToString = (serial) => {
-    const days = Math.floor(serial);
-    const secondsInDay = 86400;
-    const excelEpoch = new Date(1899, 11, 30);
-    const datePart = new Date(excelEpoch.getTime() + days * 24 * 60 * 60 * 1000);
-    const fractionalDay = serial - days;
-    const totalSeconds = Math.round(fractionalDay * secondsInDay);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const day = String(datePart.getDate()).padStart(2, '0');
-    const month = String(datePart.getMonth() + 1).padStart(2, '0');
-    const year = datePart.getFullYear();
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    const displayHours = hours % 12 === 0 ? 12 : hours % 12;
-    const time = `${String(displayHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
-    return `${day}/${month}/${year}, ${time}`;
-  };
+  if (typeof serial !== 'number') return ''; // prevent NaN
+
+  const excelEpoch = new Date(1899, 11, 30);
+  const date = new Date(excelEpoch.getTime() + serial * 24 * 60 * 60 * 1000);
+
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+
+  return `${day}/${month}/${year}`;
+};
+
 
   const getFilteredDataForTab = (tabName) => {
   let data;
@@ -1673,7 +1711,8 @@ const handleDownloadExcel = () => {
               const sDisPayable = doc.sDisPayable ?? 0;
               const approved = doc.approved ?? false;
               const difference = approved ? (doc.userSDis || 0) + sDisPayable : sDisPayable;
-              const date = doc['Visit Date Time'] ? excelDateToString(doc['Visit Date Time']) : '';
+              const date = doc['Visit Date Time'] ?? '';
+
               const status = doc.status || '-';
               
 
@@ -1696,10 +1735,10 @@ const handleDownloadExcel = () => {
                   </td>
                   <td className="border px-2 py-1">{doc['Doctor']}</td>
                   <td className="border px-2 py-1">
-  {activeTab === 'self' && !doc['PRO'] ? (
+  {activeTab === 'self' ? (
     <input
       type="text"
-      value={editedPRO[doc.id] ?? ''}
+      value={editedPRO[doc.id] ?? doc['PRO_new'] ?? doc['PRO'] ?? ''}
       onChange={(e) =>
         setEditedPRO((prev) => ({
           ...prev,
@@ -1710,9 +1749,10 @@ const handleDownloadExcel = () => {
       placeholder="Enter PRO"
     />
   ) : (
-    doc['PRO'] || '-'
+    doc['PRO_new'] || doc['PRO'] || 'NA'
   )}
 </td>
+
 
                   <td className="border px-2 py-1 whitespace-pre-wrap break-words">{doc['Notes'] || '-'}</td>
                   <td className="border px-2 py-1">
