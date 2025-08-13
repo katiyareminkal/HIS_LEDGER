@@ -116,7 +116,7 @@ const PaymentManagement = () => {
       const proSnap = await getDocs(collection(db, 'PRO'));
       const names = proSnap.docs
         .map(doc => doc.data().name)
-        .filter(name => name && name.toUpperCase() !== 'SELF');
+        //.filter(name => name && name.toUpperCase() !== 'SELF');
       setProNames(names);
     };
   
