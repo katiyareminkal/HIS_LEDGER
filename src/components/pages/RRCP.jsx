@@ -90,7 +90,7 @@ useEffect(() => {
 }, [activeTab, filters, startDate, endDate]);
 
 
-
+// current userr info can be get via below "ujucVMyuGmNotHSUhXv1g8cnufz1"
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
     name: '',
@@ -1882,11 +1882,11 @@ function handleAssigningDoctorChange(rowId, doctorId) {
   //console.log(`✅ Changed assigning doctor for row ${rowId} → ${doctorId || 'None'}`);
 }
 
-
+//update below function for kashis
 const handleSaveSDis = async (doc) => {
   const userSDis = parseFloat(editing[doc.id]);
   if (isNaN(userSDis)) {
-    alert('Enter valid S. Dis');
+    alert('Enter valid S. Dis'); // dont show this laert to kashis 
     return;
   }
   
@@ -1907,7 +1907,7 @@ const handleSaveSDis = async (doc) => {
   const selectedAssigningDoctorName =
     assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)?.name || '';
 
-  // Payload
+  // Payload // this payload wont be shown to kashis
   const updatePayload = {
     userSDis,
     adjustmentRemarks,
@@ -1918,12 +1918,12 @@ const handleSaveSDis = async (doc) => {
     sDisAddedByUid: currentUserInfo.uid,
   };
 
-  // Add PRO if selected
+  // Add PRO if selected // not needed for kashis
   if (proName) {
     updatePayload.PRO = proName;
   }
 
-  // Add assigning doctor if selected
+  // Add assigning doctor if selected // only kashis will update this
   if (selectedAssigningDoctorId) {
     updatePayload.assigningDoctorId = selectedAssigningDoctorId;
     updatePayload.assigningDoctorName = selectedAssigningDoctorName;
