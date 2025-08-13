@@ -19,6 +19,7 @@ import * as XLSX from 'xlsx';
 import { Download, Filter, X } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import Select from 'react-select';
+import ExcelJS from 'exceljs'
 
 
 const DoctorMatcher = () => {
@@ -47,6 +48,7 @@ const DoctorMatcher = () => {
   const [activeTab, setActiveTab] = useState('matched');
 
   const [editing, setEditing] = useState({});
+  const [remarksEditing, setRemarksEditing] = useState({}); // for Adjustment Remarks
   const [proNames, setProNames] = useState([]);
   const [selectedPRO, setSelectedPRO] = useState({});
   const [filters, setFilters] = useState({});
@@ -76,6 +78,9 @@ const [flaggedData, setFlaggedData] = useState([]);
 
 const [editedRMP, setEditedRMP] = useState({});
 const [editedPRO, setEditedPRO] = useState({});
+const [unmatchedProData, setUnmatchedProData] = useState([]);
+const [unmatchedProCount, setUnmatchedProCount] = useState(0);
+
 
 
 
@@ -85,11 +90,56 @@ useEffect(() => {
 }, [activeTab, filters, startDate, endDate]);
 
 
-
+// current userr info can be get via below "ujucVMyuGmNotHSUhXv1g8cnufz1"
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
     name: '',
   });
+
+  const [assigningDoctors, setAssigningDoctors] = useState([]);
+  const [selectedAssigningDoctorMapping, setSelectedAssigningDoctorMapping] = useState({});
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
+
+
+  async function seedAssigningDoctors() {
+    const doctors = [
+      "DR Vishal Jindal",
+      "DR YOGITA",
+      "DR KANV",
+      "DR BALRAJ",
+      "NA"
+    ];
+  
+    for (let i = 0; i < doctors.length; i++) {
+      const id = `assign${String(i + 1).padStart(4, "0")}`;
+      const docRef = doc(collection(db, "assigningDoctor"), id);
+  
+      // Check if doctor already exists to avoid overwriting
+      const docSnap = await getDoc(docRef);
+      if (!docSnap.exists()) {
+        await setDoc(docRef, {
+          assignId: id,
+          name: doctors[i],
+          createdAt: new Date().toISOString()
+        });
+        console.log(`✅ Added ${doctors[i]} with ID ${id}`);
+      } else {
+        console.log(`ℹ️ ${doctors[i]} already exists`);
+      }
+    }
+  }
+
+  async function fetchAssigningDoctors() {
+    const snapshot = await getDocs(collection(db, "assigningDoctor"));
+    const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    setAssigningDoctors(data);
+  }
+
+  useEffect(() => {
+    (async () => {
+      await fetchAssigningDoctors();
+    })();
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -138,6 +188,7 @@ useEffect(() => {
   };
 
   fetchDoctorMaster();
+  //seedAssigningDoctors(); // ✅ this actually writes the docs
 }, []);
 
  const fetchAllData = async () => {
@@ -161,7 +212,9 @@ useEffect(() => {
         const selfRecords = allData.filter(doc => doc.processedStatus === 'self');
         const emptyRecords = allData.filter(doc => doc.processedStatus === 'empty');
         const flaggedRecords = allData.filter(doc => doc.processedStatus === 'flagged');
-
+        const unmatchedProRecords = allData.filter(
+          doc => doc.processedStatus === 'unmatchedPro'
+        );
 
         let fullyMatchedWithDiscount = 0;
         let fullyMatchedDiscountNull = 0;
@@ -243,6 +296,9 @@ useEffect(() => {
         setSelfCount(selfRecords.length);
         setEmptyData(emptyRecords);
         setEmptyCount(emptyRecords.length);
+        setUnmatchedProData(unmatchedProRecords);
+        setUnmatchedProCount(unmatchedProRecords.length);
+
 
         // NEW STATE SETTERS for Delay tabs
         setDelayByCashierData(matchedDelayCashier);
@@ -272,6 +328,9 @@ setFlaggedCount(flaggedRecords.length);
               break;
             case 'self':
               dataSource = selfRecords;
+              break;
+              case 'unmatchedPro':               // <=== ADD THIS CASE
+              dataSource = unmatchedProData;
               break;
             case 'empty':
               dataSource = emptyRecords;
@@ -390,6 +449,7 @@ const doctorList = doctorSnapshot.docs
       });
 
       let matchedCount = 0;
+      let unmatchedProCount=0;
       let notMatchedCount = 0;
       let emptyCount = 0;
       let selfCount = 0;
@@ -463,24 +523,37 @@ const doctorList = doctorSnapshot.docs
         const doctorInfo = doctorMap.get(cleanRefDoctor);
 
         if (doctorInfo) {
-          // Doctor matched
-          const proFromNotes = extractProFromNotes(notes);
+          const presentProRaw = getField(doctorInfo, 'PRESENT PRO') || '';
+          const presentPro = presentProRaw.trim();
 
+          const proValue = presentPro || 'NA';
+          
+          const isProMissing = 
+            presentPro === null || 
+            presentPro === undefined || 
+            presentPro === '' || 
+            (typeof presentPro === 'string' && presentPro.trim().toUpperCase() === 'NA');
+        
           batch.update(doc(db, 'uploads', uploadDoc.id), {
-            
-            processedStatus: 'matched',
-            matched: true,
+            processedStatus: isProMissing ? 'unmatchedPro' : 'matched',
+            matched: !isProMissing,
             Doctor: referringDoctor,
-            PRO: getField(doctorInfo, 'PRESENT PRO') || 'NA',
+            PRO: proValue,
             INCENTIVE_GROUP: getField(doctorInfo, 'INCENTIVE GROUP') || null,
             INCENTIVE_CYCLE: getField(doctorInfo, 'INCENTIVE CYCLE') || null,
-            PRESENT_PRO: getField(doctorInfo, 'PRESENT PRO') || null,
+            PRESENT_PRO: presentPro || null,
             OLD_PRO: getField(doctorInfo, 'OLD PRO') || null,
             CONFIRMATION: getField(doctorInfo, 'CONFIRMATION') || null,
             UniqueId: getField(doctorInfo, 'UniqueId') || null,
             matchedAt: now,
           });
-          matchedCount++;
+        
+          if (isProMissing) {
+            unmatchedProCount++; // you can keep a separate counter
+          } else {
+            matchedCount++;
+          }
+        
         } else {
           // Doctor not found
           batch.update(doc(db, 'uploads', uploadDoc.id), {
@@ -491,12 +564,14 @@ const doctorList = doctorSnapshot.docs
           });
           notMatchedCount++;
         }
+        
       }
 
       await batch.commit();
 
       console.log('============================');
       console.log(`✅ Matched: ${matchedCount}`);
+      console.log(` unmatched pro: ${unmatchedProCount}`);
       console.log(`❌ Not Matched: ${notMatchedCount}`);
       console.log(`🚫 Empty: ${emptyCount}`);
       console.log(`🤝 SELF: ${selfCount}`);
@@ -515,7 +590,7 @@ const doctorList = doctorSnapshot.docs
   const getGroupPrice = (discountData, group) => {
     if (!discountData) return { price: null, keyUsed: null };
 
-    if (['D', 'E', 'F', 'G', 'NEL'].includes(group)) {
+    if (['A','B','C','D', 'E', 'F', 'G', 'NEL'].includes(group)) {//
       const groupKey = Object.keys(discountData).find(k =>
         k.trim().toUpperCase().startsWith(`GROUP ${group}`)
       );
@@ -537,8 +612,11 @@ const doctorList = doctorSnapshot.docs
 
       // Only get matched records from uploads
       const uploadsSnapshot = await getDocs(
-        query(collection(db, 'uploads'), where('processedStatus', '==', 'matched'))
-      );
+        query(
+          collection(db, 'uploads'),
+          where('processedStatus', 'in', ['matched', 'unmatchedPro'])
+        )
+      );      
       const discountSnapshot = await getDocs(collection(db, 'specialDiscountMaster'));
 
 const discountList = discountSnapshot.docs
@@ -561,13 +639,22 @@ const discountList = discountSnapshot.docs
         const uploadData = uploadDoc.data();
         totalProcessed++;
 
-        const already = uploadData.discountPrice != null;
+       // const already = uploadData.discountPrice != null;
 
-        // Allow rerun if discountPrice === null (try fetching again)
+        /* // Allow rerun if discountPrice === null (try fetching again)
         if (!INCLUDE_ALREADY_MATCHED_FOR_DISCOUNT && already && uploadData.discountPrice !== 0) {
           alreadyMatchedIds.push(uploadDoc.id);
           continue; // Skip already processed fully matched cases
-        }
+        } */
+
+         if (
+            uploadData.discountStatus &&
+            uploadData.discountStatus !== 'unmatched'
+          ) {
+            alreadyMatchedIds.push(uploadDoc.id);
+            continue;
+          } 
+          
 
         const group = uploadData.INCENTIVE_GROUP || '';
         const billableItemsRaw = uploadData['Billable Items'];
@@ -770,6 +857,15 @@ const discountList = discountSnapshot.docs
     fetchPROs();
   }, []);
 
+useEffect(() => {
+  setMatchedCount(getFilteredDataForTab('matched').length);
+  setPartialCount(getFilteredDataForTab('unmatched').length);
+  setUnmatchedDoctorCount(getFilteredDataForTab('unmatchedDoctor').length);
+  setSelfCount(getFilteredDataForTab('self').length);
+  setEmptyCount(getFilteredDataForTab('empty').length);
+  setFlaggedCount(getFilteredDataForTab('flagged').length);
+}, [startDate, endDate, filters, matchedData, unmatchedDoctorData, selfData, emptyData, flaggedData,unmatchedProData]);
+
  
 
   // Updated to fetch all data from uploads collection only
@@ -780,8 +876,11 @@ const discountList = discountSnapshot.docs
   }, []);
 
   // Handle tab change to update filter options and clear filters
+
+  
   useEffect(() => {
     setFilters({}); // Clear all filters on tab change
+    setSortConfig({ key: null, direction: 'asc' }); // Reset sort on tab change
     const updateFilterOptions = () => {
       let columns = [
         '#', 'Patient ID', 'Patient Name', 'Referring Doctor', 'Doctor', 'PRO', 'Notes', 'RMP', 'Items',
@@ -806,6 +905,9 @@ const discountList = discountSnapshot.docs
         case 'empty':
           dataSource = emptyData;
           break;
+          case 'unmatchedPro':               // <=== ADD THIS CASE
+          dataSource = unmatchedProData;
+          break;    
         case 'delayCashier':
           dataSource = delayByCashierData;
           break;
@@ -838,82 +940,131 @@ const discountList = discountSnapshot.docs
 
 
 
-const filterData = () => {
-  let data;
-
-  // Choose dataset based on activeTab
-  if (activeTab === 'matched') {
-    data = matchedData.filter(doc => doc.status === 'matched');
-  } else if (activeTab === 'unmatched') {
-    data = matchedData.filter(doc => doc.status === 'unmatched');
-  } else if (activeTab === 'unmatchedDoctor') {
-    data = unmatchedDoctorData;
-  } else if (activeTab === 'self') {
-    data = selfData;
-  } else if (activeTab === 'empty') {
-    data = emptyData;
-  } else if (activeTab === 'delayCashier') {
-    data = delayByCashierData;
-  } else if (activeTab === 'delayProToDoctor') {
-    data = delayByProToDoctorData;
-  } else if (activeTab === 'flagged') {
-    data = flaggedData;
-  } else {
-    data = [];
-  }
-
-  // Utility: Parse "DD/MM/YYYY" to "YYYY-MM-DD"
-  const formatDDMMYYYYtoYYYYMMDD = (str) => {
-    const [day, month, year] = str.split('/');
-    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  const handleSort = (column) => {
+    let direction = 'asc';
+    if (sortConfig.key === column && sortConfig.direction === 'asc') {
+      direction = 'desc';
+    }
+    setSortConfig({ key: column, direction });
   };
-
-  // Filter by date range
-  if (startDate || endDate) {
-    data = data.filter(doc => {
-      const rawDate = doc['Visit Date Time']; // e.g. "02/08/2025"
-      if (!rawDate) return false;
-
-      const formattedVisitDate = formatDDMMYYYYtoYYYYMMDD(rawDate);
-
-      if (startDate && formattedVisitDate < startDate) return false;
-      if (endDate && formattedVisitDate > endDate) return false;
-
-      return true;
+  
+  const getSortIcon = (column) => {
+    if (sortConfig.key !== column) {
+      return (
+        <svg className="w-4 h-4 text-slate-400 hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+        </svg>
+      );
+    }
+    
+    if (sortConfig.direction === 'asc') {
+      return (
+        <svg className="w-4 h-4 text-blue-200 hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+        </svg>
+      );
+    } else {
+      return (
+        <svg className="w-4 h-4 text-blue-200 hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      );
+    }
+  };
+  
+  const filterData = () => {
+    let data;
+  
+    // Choose dataset based on activeTab (your existing logic)
+    if (activeTab === 'matched') {
+      data = matchedData.filter(doc => doc.status === 'matched');
+    } else if (activeTab === 'unmatched') {
+      data = matchedData.filter(doc => doc.status === 'unmatched');
+    } else if (activeTab === 'unmatchedDoctor') {
+      data = unmatchedDoctorData;
+    } else if (activeTab === 'unmatchedPro') {     // <== ADD THIS BLOCK
+    data = unmatchedProData;
+  } else if (activeTab === 'self') {
+      data = selfData;
+    } 
+   else if (activeTab === 'unmatchedPro') {     // <== ADD THIS BLOCK
+    data = unmatchedProData;
+  } else if (activeTab === 'empty') {
+      data = emptyData;
+    } else if (activeTab === 'delayCashier') {
+      data = delayByCashierData;
+    } else if (activeTab === 'delayProToDoctor') {
+      data = delayByProToDoctorData;
+    } else if (activeTab === 'flagged') {
+      data = flaggedData;
+    } else {
+      data = [];
+    }
+  
+    // Apply date range filter (your existing logic)
+    if (startDate || endDate) {
+      data = data.filter(doc => {
+        const rawDate = doc['Visit Date Time'];
+        if (!rawDate) return false;
+        const formattedVisitDate = formatDDMMYYYYtoYYYYMMDD(rawDate);
+        if (startDate && formattedVisitDate < startDate) return false;
+        if (endDate && formattedVisitDate > endDate) return false;
+        return true;
+      });
+    }
+  
+    // Apply column filters (your existing logic)
+    const filteredData = data.filter(doc => {
+      if (Object.keys(filters).length === 0) return true;
+      return Object.keys(filters).every(col => {
+        const filterValues = filters[col];
+        if (!filterValues || filterValues.length === 0) return false;
+        const value = doc[col] || '';
+        return filterValues.includes(value);
+      });
     });
-  }
-
-  // Filter by column filters
-  const filteredData = data.filter(doc => {
-    if (Object.keys(filters).length === 0) return true;
-    return Object.keys(filters).every(col => {
-      const filterValues = filters[col];
-      if (!filterValues || filterValues.length === 0) return false;
-      const value = doc[col] || '';
-      return filterValues.includes(value);
-    });
-  });
-
-  // Improved sorting - handle undefined/null # values better
-   // Sort by Visit Date Time (latest to oldest)
-  return filteredData.sort((a, b) => {
-    const parseDate = (str) => {
-      if (!str) return 0;
-      const [day, month, year] = str.split('/');
-      return new Date(`${year}-${month}-${day}`).getTime();
-    };
-
-    const dateA = parseDate(a['Visit Date Time']);
-    const dateB = parseDate(b['Visit Date Time']);
-
-    return dateB - dateA; // Descending (latest first)
-  });
-
-};
-
-
-
-
+  
+    // Apply sorting
+    if (sortConfig.key) {
+      filteredData.sort((a, b) => {
+        const aValue = a[sortConfig.key] || '';
+        const bValue = b[sortConfig.key] || '';
+        
+        // Handle numeric values
+        if (!isNaN(aValue) && !isNaN(bValue)) {
+          const numA = parseFloat(aValue);
+          const numB = parseFloat(bValue);
+          return sortConfig.direction === 'asc' ? numA - numB : numB - numA;
+        }
+        
+        // Handle string values
+        const stringA = String(aValue).toLowerCase();
+        const stringB = String(bValue).toLowerCase();
+        
+        if (sortConfig.direction === 'asc') {
+          return stringA.localeCompare(stringB);
+        } else {
+          return stringB.localeCompare(stringA);
+        }
+      });
+    } else {
+      // Default sort by Visit Date Time (your existing logic)
+      filteredData.sort((a, b) => {
+        const parseDate = (str) => {
+          if (!str) return 0;
+          const [day, month, year] = str.split('/');
+          return new Date(`${year}-${month}-${day}`).getTime();
+        };
+  
+        const dateA = parseDate(a['Visit Date Time']);
+        const dateB = parseDate(b['Visit Date Time']);
+        return dateB - dateA; // Descending (latest first)
+      });
+    }
+  
+    return filteredData;
+  };
+  
 
   const handleRefDoctorChange = (id, value) => {
     setEditedRefDoctors(prev => ({ ...prev, [id]: value }));
@@ -1282,12 +1433,19 @@ const handleSubmitNewDoctor = async () => {
     );
   };
 
+  const getTabClass = (tab) =>
+    `px-4 py-2 rounded ${activeTab === tab ? 'bg-gray-700 text-white' : 'bg-gray-300'}`;
+  
   const renderTabs = () => (
     <div className="w-full overflow-x-auto scrollbar-hide mb-8">
       <div className="flex whitespace-nowrap gap-2 mb-4 min-w-max">
         <button onClick={() => setActiveTab('matched')} className={getTabClass('matched')}>
           Matched ({matchedCount})
         </button>
+        <button onClick={() => setActiveTab('unmatchedPro')} className={getTabClass('unmatchedPro')}>
+         Unmatched PRO ({unmatchedProCount})
+         </button>
+
         <button onClick={() => setActiveTab('unmatched')} className={getTabClass('unmatched')}>
           Unmatched Items ({partialCount})
         </button>
@@ -1316,9 +1474,6 @@ const handleSubmitNewDoctor = async () => {
   );
 
 
-
-  const getTabClass = (tab) =>
-    `px-4 py-2 rounded ${activeTab === tab ? 'bg-gray-700 text-white' : 'bg-gray-300'}`;
 
   const handlePROChange = (docId, proName) => {
     setSelectedPRO(prev => ({ ...prev, [docId]: proName }));
@@ -1368,42 +1523,7 @@ const handleSubmitNewDoctor = async () => {
   };
 
 
-  const handleSaveSDis = async (doc) => {
-    const userSDis = parseFloat(editing[doc.id]);
-    if (isNaN(userSDis)) {
-      alert('Enter valid S. Dis');
-      return;
-    }
 
-    // Debug check for safety
-    if (doc.processedStatus !== 'matched') {
-      console.warn(`⚠️ Document ${doc.id} has processedStatus "${doc.processedStatus}", expected "matched"`);
-    }
-
-    const proName = selectedPRO[doc.id];
-    const updatePayload = {
-      userSDis,
-      sDisAdded: true,
-      approved: false,
-      sDisAddedAt: new Date().toISOString(),
-      sDisAddedByName: currentUserInfo.name,
-      sDisAddedByUid: currentUserInfo.uid,
-    };
-
-    if (proName) {
-      updatePayload.PRO = proName;
-    }
-
-    try {
-      await updateDoc(docRef(db, 'uploads', doc.id), updatePayload);
-      alert(proName
-        ? 'S. Dis and PRO saved, pending admin approval'
-        : 'S. Dis saved, pending admin approval');
-    } catch (error) {
-      console.error('❌ Error saving S. Dis:', error);
-      alert('Failed to save S. Dis.');
-    }
-  };
 
 
   const handleSaveRefDoctor = async (doc) => {
@@ -1473,15 +1593,23 @@ const handleSubmitNewDoctor = async () => {
 
 
 const excelDateToJSDate = (serial) => {
+  if (typeof serial !== 'number' || isNaN(serial) || serial <= 0) {
+    return null; // Return null for invalid or non-numeric serials
+  }
   const utc_days = Math.floor(serial - 25569);
-  const utc_value = utc_days * 86400; 
+  const utc_value = utc_days * 86400;
   const date_info = new Date(utc_value * 1000);
 
   // Handle fractional day
   const fractional_day = serial - Math.floor(serial);
   const total_seconds = Math.round(fractional_day * 86400);
   date_info.setSeconds(date_info.getSeconds() + total_seconds);
-  
+
+  // Check if the resulting date is valid
+  if (isNaN(date_info.getTime())) {
+    return null; // Return null for invalid dates
+  }
+
   return date_info;
 };
 
@@ -1499,8 +1627,13 @@ const excelDateToJSDate = (serial) => {
   return `${day}/${month}/${year}`;
 };
 
-
-  const getFilteredDataForTab = (tabName) => {
+  // Utility: Parse "DD/MM/YYYY" to "YYYY-MM-DD"
+  const formatDDMMYYYYtoYYYYMMDD = (str) => {
+    const [day, month, year] = str.split('/');
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  };
+  
+const getFilteredDataForTab = (tabName) => {
   let data;
   if (tabName === 'matched') {
     data = matchedData.filter(doc => doc.status === 'matched');
@@ -1525,16 +1658,14 @@ const excelDateToJSDate = (serial) => {
   // Apply date range filter
   if (startDate || endDate) {
     data = data.filter(doc => {
-      const serial = doc['Visit Date Time'];
-      if (!serial) return false;
-      const visitDate = excelDateToJSDate(serial);
-      const visitDateStr = visitDate.toISOString().split('T')[0];
+      const rawDate = doc['Visit Date Time']; // e.g., "01/08/2025"
+      if (!rawDate) return false;
 
-      const startStr = startDate ? new Date(startDate).toISOString().split('T')[0] : null;
-      const endStr = endDate ? new Date(endDate).toISOString().split('T')[0] : null;
+      // Use the same formatDDMMYYYYtoYYYYMMDD function as filterData
+      const formattedVisitDate = formatDDMMYYYYtoYYYYMMDD(rawDate);
 
-      if (startStr && visitDateStr < startStr) return false;
-      if (endStr && visitDateStr > endStr) return false;
+      if (startDate && formattedVisitDate < startDate) return false;
+      if (endDate && formattedVisitDate > endDate) return false;
       return true;
     });
   }
@@ -1556,16 +1687,62 @@ const excelDateToJSDate = (serial) => {
 };
 
 
- const dateFields = [
-  'Last Payment Date Time',
-  'Visit Date Time',
-  'Earliest Payment Date Time',
-  'Last Receipt Date Time',
-];
+const handleDownloadExcel = async () => {
+  const workbook = new ExcelJS.Workbook();
 
-const handleDownloadExcel = () => {
-  const workbook = XLSX.utils.book_new();
+  // Define the desired column order and their display names
+  const columnOrder = [
+    { key: '#', displayName: '#' },
+    { key: 'Visit Date Time', displayName: 'Visit Date Time' },
+    { key: 'Last Receipt Date Time', displayName: 'Last Receipt Date Time' },
+    { key: 'originalVisitId', displayName: 'Visit ID' },
+    { key: 'Emergency', displayName: 'Emergency' },
+    { key: 'Patient ID', displayName: 'Patient ID' },
+    { key: 'Patient Name', displayName: 'Patient Name' },
+    { key: 'Sex', displayName: 'Sex' },
+    { key: 'Modalities', displayName: 'Modalities' },
+    { key: 'Visit Description', displayName: 'Visit Description' },
+    { key: 'Referring Doctor', displayName: 'Referring Doctor' },
+    { key: 'Visit Status', displayName: 'Visit Status' },
+    { key: 'Notes', displayName: 'Notes' },
+    { key: 'Receipt Status', displayName: 'Receipt Status' },
+    { key: '# billable items', displayName: '# billable items' },
+    { key: 'Billable Items', displayName: 'Billable Items' },
+    { key: 'Total Price', displayName: 'Total Price' },
+    { key: 'Total Discount Amount', displayName: 'Total Discount Amount' },
+    { key: 'Total Net Price', displayName: 'Total Net Price' },
+    { key: 'Total Payment Received', displayName: 'Total Payment Received' },
+    { key: 'Total Refund Amount', displayName: 'Total Refund Amount' },
+    { key: 'Balance Amount', displayName: 'Balance Amount' },
+    { key: 'No. of payments', displayName: 'No. of payments' },
+    { key: 'Earliest Payment Date Time', displayName: 'Earliest Payment Date Time' },
+    { key: 'Last Payment Date Time', displayName: 'Last Payment Date Time' },
+    { key: 'Payment Types', displayName: 'Payment Types' },
+    { key: 'Payment Notes', displayName: 'Payment Notes' },
+    { key: 'Cashiers', displayName: 'Cashiers' },
+    { key: 'PRO', displayName: 'PRO NAME' },
+    // First-tab-only columns
+    { key: 'INCENTIVE_GROUP', displayName: 'INCENTIVE_GROUP', firstTabOnly: true },
+    { key: 'discountPrice', displayName: 'S DIS MASTER', firstTabOnly: true },
+    { key: 'sDisPayable', displayName: 'S Dis Payable', firstTabOnly: true },
+    { key: 'userSDis', displayName: 'ADJUSTMENT', firstTabOnly: true },
+    { key: 'adjustmentRemarks', displayName: 'Adjustment Remarks', firstTabOnly: true },
+    { key: 'approvedbyname', displayName: 'Adjustment Approved by', firstTabOnly: true },
+    { key: 'paidAmount', displayName: 'Paid Amount', firstTabOnly: true },
+    { key: 'paymentRemarks', displayName: 'Payment Remarks', firstTabOnly: true },
+    { key: 'paidapprovedbyname', displayName: 'Payment Approved by', firstTabOnly: true },
+    { key: 'Balance', displayName: 'Balance', firstTabOnly: true } // Balance column
+  ];
 
+  // Define date fields for proper formatting
+  const dateFields = [
+    'Visit Date Time',
+    'Last Receipt Date Time',
+    'Earliest Payment Date Time',
+    'Last Payment Date Time'
+  ];
+
+  // Tab names as provided
   const tabNames = [
     'matched',
     'unmatched',
@@ -1574,63 +1751,204 @@ const handleDownloadExcel = () => {
     'delayProToDoctor',
     'flagged',
     'empty',
-    'self',
+    'self'
   ];
 
-  tabNames.forEach((tabName) => {
-    const filteredData = getFilteredDataForTab(tabName);
-    if (!Array.isArray(filteredData) || filteredData.length === 0) return;
-
-    // Clean and convert data
-    const cleanData = filteredData.map(row => {
-      const cleaned = {};
-      for (const key in row) {
-        let value = row[key];
-
-        // Convert Excel date serials to JS Date objects for known fields
-        if (dateFields.includes(key) && typeof value === 'number') {
-          value = excelDateToJSDate(value); // convert to JS Date
-        } else if (typeof value === 'object' && value !== null) {
-          value = JSON.stringify(value);
-        } else {
-          value = value ?? '';
-        }
-
-        cleaned[key] = value;
-      }
-      return cleaned;
-    });
+  for (const tabName of tabNames) {
+    const filteredData = getFilteredDataForTab(tabName); // Assume this function exists
+    if (!Array.isArray(filteredData) || filteredData.length === 0) continue;
 
     // Create worksheet
-    const worksheet = XLSX.utils.json_to_sheet(cleanData);
+    const worksheet = workbook.addWorksheet(tabName);
 
-    // Apply date format to date columns
-    const columnHeaders = Object.keys(cleanData[0] || {});
-    columnHeaders.forEach((key, colIndex) => {
-      if (dateFields.includes(key)) {
-        const colLetter = XLSX.utils.encode_col(colIndex);
-        for (let row = 1; row <= cleanData.length; row++) {
-          const cellRef = `${colLetter}${row + 1}`;
-          const cell = worksheet[cellRef];
-          if (cell && cell.v instanceof Date) {
-            cell.t = 'd'; // type: date
-            cell.z = 'dd/mm/yyyy hh:mm'; // Excel format
-          }
-        }
+    // Filter columns for the current tab (include firstTabOnly columns only for 'matched')
+    const tabColumns = columnOrder.filter(col => tabName === 'matched' || !col.firstTabOnly);
+
+    // Define columns for the worksheet
+    worksheet.columns = tabColumns.map(({ displayName }) => ({
+      header: displayName,
+      key: displayName,
+      width: 20
+    }));
+
+    // Style header row (gray background)
+    worksheet.getRow(1).eachCell((cell) => {
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFD3D3D3' } // Gray background
+      };
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+
+    // Apply yellow background to specific columns
+    const yellowColumns = [
+      'PRO NAME',
+      'INCENTIVE_GROUP',
+      'S DIS MASTER',
+      'S Dis Payable',
+      'ADJUSTMENT',
+      'Adjustment Remarks',
+      'Adjustment Approved by',
+      'Paid Amount',
+      'Payment Remarks',
+      'Payment Approved by'
+    ];
+    worksheet.columns.forEach((column, index) => {
+      if (yellowColumns.includes(column.header)) {
+        worksheet.getColumn(index + 1).eachCell((cell) => {
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFFFFF00' } // Yellow background
+          };
+        });
       }
     });
 
-    XLSX.utils.book_append_sheet(workbook, worksheet, tabName);
-  });
+    // Process and add data
+    filteredData.forEach((row) => {
+      const newRow = {};
+      tabColumns.forEach(({ key, displayName }) => {
+        let value = key === 'PRO' ? (row['PRO_new'] !== undefined ? row['PRO_new'] : row['PRO']) : row[key];
 
-  XLSX.writeFile(workbook, 'All_Doctor_Data.xlsx');
+        // Handle date fields
+        if (dateFields.includes(key)) {
+          if (typeof value === 'number') {
+            value = excelDateToJSDate(value); // Use provided function
+          } else if (typeof value === 'string') {
+            // Attempt to parse ISO or common date strings
+            value = new Date(value);
+            if (isNaN(value.getTime())) {
+              value = null; // Invalid date string
+            }
+          } else {
+            value = null; // Handle non-date values
+          }
+          newRow[displayName] = value instanceof Date && !isNaN(value.getTime()) ? value : '';
+        } else {
+          newRow[displayName] = (value ?? '') + ''; // Convert to string, handle null/undefined
+        }
+      });
+
+      // Calculate Balance for 'matched' tab
+      if (tabName === 'matched') {
+        const sDisPayable = parseFloat(row['sDisPayable']) || 0;
+        const userSDis = parseFloat(row['userSDis']) || 0;
+        const paidAmount = parseFloat(row['paidAmount']) || 0;
+        newRow['Balance'] = sDisPayable + userSDis - paidAmount;
+      }
+
+      worksheet.addRow(newRow);
+    });
+
+    // Apply date format to date columns
+    dateFields.forEach((field) => {
+      const col = worksheet.getColumn(field);
+      if (col) {
+        col.eachCell({ includeEmpty: false }, (cell) => {
+          if (cell.value instanceof Date && !isNaN(cell.value.getTime())) {
+            cell.numFmt = 'dd/mm/yyyy hh:mm';
+          }
+        });
+      }
+    });
+  }
+
+  // Save the workbook
+  try {
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'All_Doctor_Data.xlsx';
+    a.click();
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error('Error generating Excel:', error);
+    alert('Failed to generate Excel file.');
+  }
 };
 
 
+function handleAssigningDoctorChange(rowId, doctorId) {
+  setSelectedAssigningDoctorMapping(prev => ({
+    ...prev,
+    [rowId]: doctorId
+  }));
+  
+  //console.log(`✅ Changed assigning doctor for row ${rowId} → ${doctorId || 'None'}`);
+}
 
-  const renderTable = () => {
+//update below function for kashis
+const handleSaveSDis = async (doc) => {
+  const userSDis = parseFloat(editing[doc.id]);
+  if (isNaN(userSDis)) {
+    alert('Enter valid S. Dis'); // dont show this laert to kashis 
+    return;
+  }
+  
+  const adjustmentRemarks = remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? '';
+
+  // Debug check for safety
+  if (doc.processedStatus !== 'matched') {
+    console.warn(
+      `⚠️ Document ${doc.id} has processedStatus "${doc.processedStatus}", expected "matched"`
+    );
+  }
+
+  // PRO selection
+  const proName = selectedPRO[doc.id];
+
+  // Assigning doctor selection
+  const selectedAssigningDoctorId = selectedAssigningDoctorMapping[doc.id];
+  const selectedAssigningDoctorName =
+    assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)?.name || '';
+
+  // Payload // this payload wont be shown to kashis
+  const updatePayload = {
+    userSDis,
+    adjustmentRemarks,
+    sDisAdded: true,
+    approved: false,
+    sDisAddedAt: new Date().toISOString(),
+    sDisAddedByName: currentUserInfo.name,
+    sDisAddedByUid: currentUserInfo.uid,
+  };
+
+  // Add PRO if selected // not needed for kashis
+  if (proName) {
+    updatePayload.PRO = proName;
+  }
+
+  // Add assigning doctor if selected // only kashis will update this
+  if (selectedAssigningDoctorId) {
+    updatePayload.assigningDoctorId = selectedAssigningDoctorId;
+    updatePayload.assigningDoctorName = selectedAssigningDoctorName;
+  } else {
+    console.warn(`⚠️ No assigning doctor selected for document ${doc.id}`);
+  }
+
+  console.log(updatePayload);
+
+  try {
+    await updateDoc(docRef(db, 'uploads', doc.id), updatePayload);
+    alert(
+      proName || selectedAssigningDoctorId
+        ? 'S. Dis, PRO, and Assigning Doctor saved, pending admin approval'
+        : 'S. Dis saved, pending admin approval'
+    );
+  } catch (error) {
+    console.error('❌ Error saving S. Dis:', error);
+    alert('Failed to save S. Dis.');
+  }
+};
+
+const renderTable = () => {
   const filtered = filterData();
-  const baseColumns  = [
+  const baseColumns = [
     { key: '#', label: 'Sr.No' },
     { key: 'Patient ID', label: 'Patient ID' },
     { key: 'Patient Name', label: 'Patient Name' },
@@ -1660,326 +1978,539 @@ const handleDownloadExcel = () => {
   if (activeTab === 'unmatched') {
     columns.push({ key: 'mapBillableItems', label: 'Map Billable Items' });
   }
-   if (activeTab === 'unmatchedDoctor') {
+  if (activeTab === 'unmatchedDoctor') {
     columns.push({ key: 'mapDoctors', label: 'Map Doctors' });
+  }
+  if (activeTab === 'matched') {
+    const actionIndex = columns.findIndex(col => col.key === 'action');
+    if (actionIndex > 0) {
+      columns.splice(actionIndex, 0, { key: 'assignDoctor', label: 'Assigning Doctor' });
+      columns.splice(actionIndex - 3, 0, { key: 'adjustmentRemarks', label: 'Adjustment Remarks' });
+    }
   }
 
   return (
-    <div className="overflow-auto max-h-[600px] rounded text-xs relative">
-      <div>
+    <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden">
+      {/* Header Section */}
+      <div className="bg-gradient-to-r from-slate-50 to-gray-50 p-6 border-b border-gray-200">
         {(activeTab === 'unmatched' || activeTab === 'unmatchedDoctor') && (
           <button
             onClick={downloadUnmatchedSummary}
-            className="flex items-center px-4 py-2 rounded bg-black text-white mb-5 hover:bg-black ml-2"
+            className="inline-flex items-center px-6 py-3 rounded-lg bg-black text-white font-medium shadow-md hover: transform hover:scale-[1.02] transition-all duration-200"
           >
-            <Download className="w-4 h-4 mr-2" />
-            Download Unmatched Doctors & Billable Items
+            <Download className="w-5 h-5 mr-3" />
+            Download Unmatched Data
           </button>
         )}
       </div>
-      <table className="min-w-full border">
-        <thead className="bg-gray-300 sticky top-0 text-sm">
-          <tr>
-            {columns.map(col => (
-              <th key={col.key} className="border px-3 py-2">
-                <div className="flex items-center justify-between">
-                  <span className="truncate font-medium">{col.label}</span>
-                  {col.key !== 'action' && (
-                    <Filter
-                      className="w-3 h-3 cursor-pointer text-gray-500 hover:text-gray-700 ml-2"
-                      onClick={() => handleFilterClick(col.key)}
-                    />
-                  )}
-                </div>
-              </th>
-            ))}
-          </tr>
-        </thead>
 
-        <tbody>
-          {filtered.length === 0 ? (
-            <tr>
-              <td colSpan="21" className="text-center py-4 text-gray-500">
-                No data in this category.
-              </td>
-            </tr>
-          ) : (
-            filtered.slice(0, visibleCount).map((doc) => {
-              const serialNo = doc['#'] || '-';
-              const items = doc.discountDetails || [];
-              const userSDis = editing[doc.id] ?? doc.userSDis ?? '';
-              const sDisPayable = doc.sDisPayable ?? 0;
-              const approved = doc.approved ?? false;
-              const difference = approved ? (doc.userSDis || 0) + sDisPayable : sDisPayable;
-              const date = doc['Visit Date Time'] ?? '';
-
-              const status = doc.status || '-';
-              
-
-              return (
-                <tr key={doc.id}>
-                  <td className="border px-2 py-1">{serialNo}</td>
-                  <td className="border px-2 py-1">{doc['Patient ID']}</td>
-                  <td className="border px-2 py-1">{doc['Patient Name']}</td>
-                  <td className="border px-2 py-1">
-                    {activeTab === 'empty' ? (
-                      <input
-                        type="text"
-                        value={editedRefDoctors[doc.id] ?? doc['Referring Doctor'] ?? ''}
-                        onChange={(e) => handleRefDoctorChange(doc.id, e.target.value)}
-                        className="w-40 border rounded px-2 py-1 text-xs"
-                      />
-                    ) : (
-                      doc['Referring Doctor'] || '-'
-                    )}
-                  </td>
-                  <td className="border px-2 py-1">{doc['Doctor']}</td>
-                  <td className="border px-2 py-1">
-  {activeTab === 'self' ? (
-    <input
-      type="text"
-      value={editedPRO[doc.id] ?? doc['PRO_new'] ?? doc['PRO'] ?? ''}
-      onChange={(e) =>
-        setEditedPRO((prev) => ({
-          ...prev,
-          [doc.id]: e.target.value,
-        }))
-      }
-      className="w-28 border rounded px-2 py-1 text-xs"
-      placeholder="Enter PRO"
-    />
-  ) : (
-    doc['PRO_new'] || doc['PRO'] || 'NA'
-  )}
-</td>
-
-
-                  <td className="border px-2 py-1 whitespace-pre-wrap break-words">{doc['Notes'] || '-'}</td>
-                  <td className="border px-2 py-1">
-  {(activeTab === 'self' || activeTab === 'empty') ? (
-    <input
-      type="text"
-      value={editedRMP[doc.id] ?? doc['RMP'] ?? ''}
-      onChange={(e) =>
-        setEditedRMP((prev) => ({
-          ...prev,
-          [doc.id]: e.target.value,
-        }))
-      }
-      className="w-28 border rounded px-2 py-1 text-xs"
-    />
-  ) : (
-    doc['RMP'] || '-'
-  )}
-</td>
-
-                  <td className="border px-2 py-1">{doc['# billable items']}</td>
-                  <td className="border px-2 py-1">{doc['Billable Items']}</td>
-                  <td className="border px-2 py-1">{doc['Visit Description']}</td>
-                  <td className="border px-2 py-1">{doc['Total Price']}</td>
-                  <td className="border px-2 py-1">{Math.floor(doc['Total Discount Amount'] || 0)}</td>
-                  <td className="border px-2 py-1">{Math.floor(doc['Total Net Price'] || 0)}</td>
-                  <td className="border px-2 py-1">{doc['INCENTIVE_GROUP']}</td>
-                  <td className="border px-2 py-1">{doc.discountPrice === null ? '0' : doc.discountPrice}</td>
-                  <td className="border px-2 py-1">{Math.floor(doc.sDisPayable === null ? 'N/A' : doc.sDisPayable)}</td>
-
-                  {activeTab === 'matched' || activeTab === 'delayCashier' || activeTab === 'delayProToDoctor' ? (
-                    <>
-                      <td className="border px-2 py-1">
-                        <input
-                          type="number"
-                          value={userSDis}
-                          onChange={(e) => handleInputChange(doc.id, e.target.value)}
-                          className="w-20 border rounded px-1 py-0.5"
-                        />
-                      </td>
-                      <td className="border px-2 py-1">{Math.floor(difference)}</td>
-                      <td className="border px-2 py-1">{''}</td>
-                      <td className="border px-2 py-1">{date}</td>
-                      <td className="border px-2 py-1">
-                        {activeTab === 'matched' ? (
-                          <button
-                            onClick={() => handleSaveSDis(doc)}
-                            className="bg-black text-white px-2 py-1 rounded text-xs hover:bg-black"
-                          >
-                            Save
-                          </button>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      <td className="border px-2 py-1">-</td>
-                      <td className="border px-2 py-1">-</td>
-                      <td className="border px-2 py-1">{status}</td>
-                      <td className="border px-2 py-1">{date}</td>
-                      <td className="border px-2 py-1">
-  {(activeTab === 'empty' || activeTab === 'self') ? (
-    <button
-      onClick={() => {
-        if (activeTab === 'empty') {
-          handleSaveRefDoctor(doc);
-        } else if (activeTab === 'self') {
-          handleSaveRMP(doc);
-        }
-      }}
-      className="bg-black text-white px-2 py-1 rounded text-xs hover:bg-blue-700"
-    >
-      Save
-    </button>
-  ) : (
-    '-'
-  )}
-</td>
-
-                      {activeTab === 'unmatched' && (
-  <td className="border px-2 py-1 relative z-50"> {/* relative to position portal properly */}
-    <div className="z-50">
-      <Select
-        className="text-xs z-50"
-        classNamePrefix="react-select"
-        styles={{
-          menuPortal: (base) => ({ ...base, zIndex: 9999 }),
-          menu: (base) => ({ ...base, zIndex: 9999 }),
-        }}
-        menuPortalTarget={document.body}
-        options={specialDiscountItems.map(item => ({
-          label: `${item.Name} (${item.Modalties})`,
-          value: item.UniqueId,
-        }))}
-        value={
-          specialDiscountItems.find(
-            item => item.UniqueId === selectedMapping[doc.id]
-          )
-            ? {
-                label: `${specialDiscountItems.find(
-                  item => item.UniqueId === selectedMapping[doc.id]
-                ).Name} (${specialDiscountItems.find(
-                  item => item.UniqueId === selectedMapping[doc.id]
-                ).Modalities})`,
-                value: selectedMapping[doc.id],
-              }
-            : null
-        }
-        onChange={(selectedOption) =>
-          handleUnmatchedMappingChange(doc.id, selectedOption?.value || '')
-        }
-        placeholder="Select Match"
-        isClearable
-        menuPosition="fixed" // optional: avoids scroll clipping
-      />
-
-      <button
-  className="mt-1 px-3 py-1 text-xs bg-black text-white rounded hover:bg-gray-800 transition"
-  onClick={() => openAddNewModal(doc)}
->
-  + Add as New
-</button>
-
-
-      {selectedMapping[doc.id] && (
-        <button
-          className="mt-1 px-3 py-1 text-xs bg-black text-white rounded hover:bg-gray-800 transition"
-          onClick={() => handleApplyMapping(doc)}
-        >
-          Apply
-        </button>
-      )}
-    </div>
-  </td>
-)}
-{activeTab === 'unmatchedDoctor' && (
-  <td className="border px-2 py-1 relative z-50">
-   <Select
-  className="text-xs w-64" // Wider dropdown
-  classNamePrefix="react-select"
-  styles={{
-    control: (base) => ({
-      ...base,
-      minHeight: '36px',
-      fontSize: '14px',
-    }),
-    option: (base) => ({
-      ...base,
-      fontSize: '14px',
-      padding: '10px',
-    }),
-    menu: base => ({ ...base, zIndex: 9999 }),
-    menuPortal: base => ({ ...base, zIndex: 9999 }),
-  }}
-  menuPortalTarget={document.body}
-  options={doctorMasterList.map(doctor => ({
-    label: doctor["DR.NAME  "],
-    value: doctor.UniqueId,
-  }))}
-  value={
-    selectedDoctorMapping[doc.id]
-      ? {
-          label:
-            doctorMasterList.find(d => d.UniqueId === selectedDoctorMapping[doc.id])?.["DR.NAME  "] || '',
-          value: selectedDoctorMapping[doc.id],
-        }
-      : null
-  }
-  onChange={option => handleDoctorMappingChange(doc.id, option?.value || '')}
-  placeholder="Select Doctor"
-  isClearable
-  menuPosition="fixed"
-/>
-
-
-
-    <button
-      className="mt-1 px-3 py-1 text-xs bg-black text-white rounded hover:bg-gray-800 transition"
-      onClick={() => openAddNewDoctorModal(doc)}
-    >
-      + Add New Doctor
-    </button>
-
-    {selectedDoctorMapping[doc.id] && (
-      <button
-        className="mt-1 ml-2 px-3 py-1 text-xs bg-black text-white rounded hover:bg-gray-800 transition"
-        onClick={() => handleApplyDoctorMapping(doc)}
-      >
-        Apply
-      </button>
-    )}
-  </td>
-)}
-
-
-
-                    </>
-                  )}
-                </tr>
-              );
-            })
-            
-          )}
-          {visibleCount < filtered.length && (
+      {/* Table Container */}
+      <div className="overflow-auto max-h-[600px] scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100">
+        <table className="w-full">
+        <thead className="bg-gradient-to-r from-slate-700 to-slate-800 sticky top-0 z-40">
   <tr>
-    <td colSpan={columns.length} className="text-center py-4">
-      <button
-        onClick={() => setVisibleCount(prev => prev + 20)}
-        className="bg-black text-white px-4 py-2 rounded hover:bg-gray-800"
-      >
-        Load More
-      </button>
-    </td>
+    {columns.map(col => {
+      const hasActiveFilter = filters && filters[col.key] && filters[col.key].length > 0;
+      const isActionColumn = ['action', 'mapBillableItems', 'mapDoctors', 'assignDoctor'].includes(col.key);
+      
+      return (
+        <th 
+          key={col.key} 
+          className={`px-4 py-4 text-left font-semibold text-white text-sm border-r border-slate-600 last:border-r-0 transition-all duration-300 ${
+            hasActiveFilter ? 'bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between min-w-0">
+            <span className="truncate font-medium tracking-wide">{col.label}</span>
+            
+            {!isActionColumn && (
+              <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                {/* Sort Button */}
+                <button
+                  onClick={() => handleSort(col.key)}
+                  className="transition-all duration-200 hover:scale-110"
+                  title={`Sort by ${col.label}`}
+                >
+                  {getSortIcon(col.key)}
+                </button>
+                
+                {/* Filter Button */}
+                <Filter
+                  className={`w-4 h-4 cursor-pointer transition-all duration-200 ${
+                    hasActiveFilter 
+                      ? 'text-blue-200 hover:text-white drop-shadow-md' 
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                  onClick={() => handleFilterClick(col.key)}
+                  title={`Filter by ${col.label}`}
+                />
+              </div>
+            )}
+          </div>
+        </th>
+      );
+    })}
   </tr>
-)}
+</thead>
 
 
-        </tbody>
-      </table>
+          <tbody className="bg-white divide-y divide-gray-100">
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="text-center py-12 text-gray-500">
+                  <div className="flex flex-col items-center">
+                    <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mb-4">
+                      <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                    </div>
+                    <p className="text-lg font-medium text-gray-600">No data available</p>
+                    <p className="text-sm text-gray-400">Try adjusting your filters or check back later</p>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              filtered.slice(0, visibleCount).map((doc, index) => {
+                const serialNo = doc['#'] || '-';
+                const items = doc.discountDetails || [];
+                const userSDis = editing[doc.id] ?? doc.userSDis ?? '';
+                const sDisPayable = doc.sDisPayable ?? 0;
+                const approved = doc.approved ?? false;
+                const difference = approved ? (doc.userSDis || 0) + sDisPayable : sDisPayable;
+                const date = doc['Visit Date Time'] ?? '';
+                const status = doc.status || '-';
+
+                return (
+                  <tr 
+                    key={doc.id} 
+                    className={`hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 transition-all duration-200 ${
+                      index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'
+                    }`}
+                  >
+                    <td className="px-4 py-3 text-sm text-gray-700 font-medium border-r border-gray-100">{serialNo}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Patient ID']}</td>
+                    <td className="px-4 py-3 text-sm font-medium text-gray-800 border-r border-gray-100">{doc['Patient Name']}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+                      {activeTab === 'empty' ? (
+                        <input
+                          type="text"
+                          value={editedRefDoctors[doc.id] ?? doc['Referring Doctor'] ?? ''}
+                          onChange={(e) => handleRefDoctorChange(doc.id, e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
+                          placeholder="Enter referring doctor..."
+                        />
+                      ) : (
+                        <span className="text-gray-700">{doc['Referring Doctor'] || '-'}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Doctor']}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+                      {activeTab === 'self' ? (
+                        <input
+                          type="text"
+                          value={editedPRO[doc.id] ?? doc['PRO_new'] ?? doc['PRO'] ?? ''}
+                          onChange={(e) =>
+                            setEditedPRO((prev) => ({
+                              ...prev,
+                              [doc.id]: e.target.value,
+                            }))
+                          }
+                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
+                          placeholder="Enter PRO..."
+                        />
+                      ) : (
+                        <span className="text-gray-700">{doc['PRO_new'] || doc['PRO'] || 'NA'}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100 max-w-xs">
+                      <div className="whitespace-pre-wrap break-words line-clamp-3">{doc['Notes'] || '-'}</div>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+                      {(activeTab === 'self' || activeTab === 'empty') ? (
+                        <input
+                          type="text"
+                          value={editedRMP[doc.id] ?? doc['RMP'] ?? ''}
+                          onChange={(e) =>
+                            setEditedRMP((prev) => ({
+                              ...prev,
+                              [doc.id]: e.target.value,
+                            }))
+                          }
+                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
+                          placeholder="Enter RMP..."
+                        />
+                      ) : (
+                        <span className="text-gray-700">{doc['RMP'] || '-'}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100 text-center">{doc['# billable items']}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Billable Items']}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Visit Description']}</td>
+                    <td className="px-4 py-3 text-sm font-semibold text-green-700 border-r border-gray-100">₹{doc['Total Price']}</td>
+                    <td className="px-4 py-3 text-sm font-semibold text-red-600 border-r border-gray-100">₹{Math.floor(doc['Total Discount Amount'] || 0)}</td>
+                    <td className="px-4 py-3 text-sm font-semibold text-blue-700 border-r border-gray-100">₹{Math.floor(doc['Total Net Price'] || 0)}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['INCENTIVE_GROUP']}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">₹{doc.discountPrice === null ? '0' : doc.discountPrice}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">₹{Math.floor(doc.sDisPayable === null ? 'N/A' : doc.sDisPayable)}</td>
+
+                    {activeTab === 'matched' || activeTab === 'delayCashier' || activeTab === 'delayProToDoctor' ? (
+                      <>
+                        <td className="px-4 py-3 border-r border-gray-100">
+                          <input
+                            type="number"
+                            value={userSDis}
+                            onChange={(e) => handleInputChange(doc.id, e.target.value)}
+                            className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
+                            placeholder="0"
+                          />
+                        </td>
+                          {/* Adjustment Remarks Input */}
+<td className="px-4 py-3 border-r border-gray-100">
+  <input
+    type="text"
+    value={remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? ''}
+    onChange={(e) => setRemarksEditing(prev => ({ ...prev, [doc.id]: e.target.value }))}
+    className="text-sm w-64 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+    placeholder="Enter adjustment remarks"
+  />
+</td>
+                        <td className="px-4 py-3 text-sm font-semibold text-purple-700 border-r border-gray-100">₹{Math.floor(difference)}</td>
+                        <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+                          {status && (
+                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${
+                              status === 'Approved' ? 'bg-green-100 text-green-800' :
+                              status === 'Pending' ? 'bg-yellow-100 text-yellow-800' :
+                              status === 'Rejected' ? 'bg-red-100 text-red-800' :
+                              'bg-gray-100 text-gray-800'
+                            }`}>
+                              {status}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-gray-600 border-r border-gray-100">
+                          {date && (
+                            <div className="flex items-center">
+                              <svg className="w-4 h-4 text-gray-400 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                              {date}
+                            </div>
+                          )}
+                        </td>
+                        {activeTab === 'matched' && (
+                          <>
+                          <td className="px-4 py-3 border-r border-gray-100 relative z-50">
+                            <Select
+                              className="text-sm w-64"
+                              classNamePrefix="react-select"
+                              styles={{
+                                control: (base, state) => ({
+                                  ...base,
+                                  minHeight: '40px',
+                                  fontSize: '14px',
+                                  border: '2px solid #e5e7eb',
+                                  borderRadius: '8px',
+                                  boxShadow: state.isFocused ? '0 0 0 3px rgba(59, 130, 246, 0.1)' : 'none',
+                                  '&:hover': {
+                                    borderColor: '#3b82f6',
+                                  },
+                                }),
+                                option: (base, state) => ({
+                                  ...base,
+                                  fontSize: '14px',
+                                  padding: '12px 16px',
+                                  backgroundColor: state.isSelected ? '#3b82f6' : state.isFocused ? '#eff6ff' : 'white',
+                                  color: state.isSelected ? 'white' : '#374151',
+                                }),
+                                menu: base => ({ 
+                                  ...base, 
+                                  zIndex: 9999,
+                                  borderRadius: '8px',
+                                  boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+                                }),
+                                menuPortal: base => ({ ...base, zIndex: 9999 }),
+                              }}
+                              menuPortalTarget={document.body}
+                              
+                              options={assigningDoctors.map(doctor => ({
+                                label: doctor.name,
+                                value: doctor.assignId,
+                              }))}
+
+                              value={
+  !selectedAssigningDoctorMapping[doc.id] && doc.assigningDoctorId
+    ? {
+        label: assigningDoctors.find(d => d.assignId === doc.assigningDoctorId)?.name || '',
+        value: doc.assigningDoctorId,
+      }
+    : selectedAssigningDoctorMapping[doc.id]
+    ? {
+        label: assigningDoctors.find(d => d.assignId === selectedAssigningDoctorMapping[doc.id])?.name || '',
+        value: selectedAssigningDoctorMapping[doc.id],
+      }
+    : null
+}
+
+
+                              onChange={option => handleAssigningDoctorChange(doc.id, option?.value || '')}
+                              placeholder="Select Doctor"
+                              isClearable
+                              menuPosition="fixed"
+                            />
+                          </td>
+  </>
+                          
+                        )}
+
+                        <td className="px-4 py-3">
+                          {activeTab === 'matched' ? (
+                            <button
+                              onClick={() => handleSaveSDis(doc)}
+                              className="inline-flex items-center px-4 py-2 rounded-lg bg-gradient-to-r from-green-600 to-green-700 text-white font-medium text-sm shadow-md hover:from-green-700 hover:to-green-800 transform hover:scale-[1.02] transition-all duration-200"
+                            >
+                              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                              </svg>
+                              Save
+                            </button>
+                          ) : (
+                            <span className="text-gray-400">-</span>
+                          )}
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="px-4 py-3 text-sm text-gray-400 border-r border-gray-100">-</td>
+                        <td className="px-4 py-3 text-sm text-gray-400 border-r border-gray-100">-</td>
+                        <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+                          {status !== '-' && (
+                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${
+                              status === 'Approved' ? 'bg-green-100 text-green-800' :
+                              status === 'Pending' ? 'bg-yellow-100 text-yellow-800' :
+                              status === 'Rejected' ? 'bg-red-100 text-red-800' :
+                              'bg-gray-100 text-gray-800'
+                            }`}>
+                              {status}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-gray-600 border-r border-gray-100">
+                          {date && (
+                            <div className="flex items-center">
+                              <svg className="w-4 h-4 text-gray-400 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 002 2z" />
+                              </svg>
+                              {date}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {(activeTab === 'empty' || activeTab === 'self') ? (
+                            <button
+                              onClick={() => {
+                                if (activeTab === 'empty') {
+                                  handleSaveRefDoctor(doc);
+                                } else if (activeTab === 'self') {
+                                  handleSaveRMP(doc);
+                                }
+                              }}
+                              className="inline-flex items-center px-4 py-2 rounded-lg bg-gradient-to-r from-blue-600 to-blue-700 text-white font-medium text-sm shadow-md hover:from-blue-700 hover:to-blue-800 transform hover:scale-[1.02] transition-all duration-200"
+                            >
+                              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                              </svg>
+                              Save
+                            </button>
+                          ) : (
+                            <span className="text-gray-400">-</span>
+                          )}
+                        </td>
+
+                        {activeTab === 'unmatched' && (
+                          <td className="px-4 py-3 relative z-50">
+                            <div className="space-y-3">
+                              <Select
+                                className="text-sm"
+                                classNamePrefix="react-select"
+                                styles={{
+                                  control: (base, state) => ({
+                                    ...base,
+                                    minHeight: '40px',
+                                    fontSize: '14px',
+                                    border: '2px solid #e5e7eb',
+                                    borderRadius: '8px',
+                                    boxShadow: state.isFocused ? '0 0 0 3px rgba(59, 130, 246, 0.1)' : 'none',
+                                    '&:hover': {
+                                      borderColor: '#3b82f6',
+                                    },
+                                  }),
+                                  option: (base, state) => ({
+                                    ...base,
+                                    fontSize: '14px',
+                                    padding: '12px 16px',
+                                    backgroundColor: state.isSelected ? '#3b82f6' : state.isFocused ? '#eff6ff' : 'white',
+                                    color: state.isSelected ? 'white' : '#374151',
+                                  }),
+                                  menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+                                  menu: (base) => ({ 
+                                    ...base, 
+                                    zIndex: 9999,
+                                    borderRadius: '8px',
+                                    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+                                  }),
+                                }}
+                                menuPortalTarget={document.body}
+                                options={specialDiscountItems.map(item => ({
+                                  label: `${item.Name} (${item.Modalties})`,
+                                  value: item.UniqueId,
+                                }))}
+                                value={
+                                  specialDiscountItems.find(item => item.UniqueId === selectedMapping[doc.id])
+                                    ? {
+                                        label: `${specialDiscountItems.find(item => item.UniqueId === selectedMapping[doc.id]).Name} (${specialDiscountItems.find(item => item.UniqueId === selectedMapping[doc.id]).Modalities})`,
+                                        value: selectedMapping[doc.id],
+                                      }
+                                    : null
+                                }
+                                onChange={(selectedOption) => handleUnmatchedMappingChange(doc.id, selectedOption?.value || '')}
+                                placeholder="Select Match"
+                                isClearable
+                                menuPosition="fixed"
+                              />
+
+                              <div className="flex gap-2">
+                                <button
+                                  className="px-4 py-2 text-sm bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-lg hover:from-gray-700 hover:to-gray-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                                  onClick={() => openAddNewModal(doc)}
+                                >
+                                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                  </svg>
+                                  Add New
+                                </button>
+
+                                {selectedMapping[doc.id] && (
+                                  <button
+                                    className="px-4 py-2 text-sm bg-gradient-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                                    onClick={() => handleApplyMapping(doc)}
+                                  >
+                                    <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                    </svg>
+                                    Apply
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        )}
+
+                        {activeTab === 'unmatchedDoctor' && (
+                          <td className="px-4 py-3 relative z-50">
+                            <div className="space-y-3">
+                              <Select
+                                className="text-sm w-64"
+                                classNamePrefix="react-select"
+                                styles={{
+                                  control: (base, state) => ({
+                                    ...base,
+                                    minHeight: '40px',
+                                    fontSize: '14px',
+                                    border: '2px solid #e5e7eb',
+                                    borderRadius: '8px',
+                                    boxShadow: state.isFocused ? '0 0 0 3px rgba(59, 130, 246, 0.1)' : 'none',
+                                    '&:hover': {
+                                      borderColor: '#3b82f6',
+                                    },
+                                  }),
+                                  option: (base, state) => ({
+                                    ...base,
+                                    fontSize: '14px',
+                                    padding: '12px 16px',
+                                    backgroundColor: state.isSelected ? '#3b82f6' : state.isFocused ? '#eff6ff' : 'white',
+                                    color: state.isSelected ? 'white' : '#374151',
+                                  }),
+                                  menu: base => ({ 
+                                    ...base, 
+                                    zIndex: 9999,
+                                    borderRadius: '8px',
+                                    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+                                  }),
+                                  menuPortal: base => ({ ...base, zIndex: 9999 }),
+                                }}
+                                menuPortalTarget={document.body}
+                                options={doctorMasterList.map(doctor => ({
+                                  label: doctor["DR.NAME  "],
+                                  value: doctor.UniqueId,
+                                }))}
+                                value={
+                                  selectedDoctorMapping[doc.id]
+                                    ? {
+                                        label: doctorMasterList.find(d => d.UniqueId === selectedDoctorMapping[doc.id])?.["DR.NAME  "] || '',
+                                        value: selectedDoctorMapping[doc.id],
+                                      }
+                                    : null
+                                }
+                                onChange={option => handleDoctorMappingChange(doc.id, option?.value || '')}
+                                placeholder="Select Doctor"
+                                isClearable
+                                menuPosition="fixed"
+                              />
+
+                              <div className="flex gap-2">
+                                <button
+                                  className="px-4 py-2 text-sm bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-lg hover:from-gray-700 hover:to-gray-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                                  onClick={() => openAddNewDoctorModal(doc)}
+                                >
+                                  <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                  </svg>
+                                  Add New
+                                </button>
+
+                                {selectedDoctorMapping[doc.id] && (
+                                  <button
+                                    className="px-4 py-2 text-sm bg-gradient-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                                    onClick={() => handleApplyDoctorMapping(doc)}
+                                  >
+                                    <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                    </svg>
+                                    Apply
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        )}
+                      </>
+                    )}
+                  </tr>
+                );
+              })
+            )}
+            
+            {visibleCount < filtered.length && (
+              <tr>
+                <td colSpan={columns.length} className="text-center py-8 bg-gray-50/50">
+                  <button
+                    onClick={() => setVisibleCount(prev => prev + 20)}
+                    className="inline-flex items-center px-6 py-3 rounded-lg bg-gradient-to-r from-indigo-600 to-indigo-700 text-white font-medium shadow-md hover:from-indigo-700 hover:to-indigo-800 transform hover:scale-[1.02] transition-all duration-200"
+                  >
+                    <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                    Load More ({filtered.length - visibleCount} remaining)
+                  </button>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };
-
- 
-
 
   return (
     <div className="p-4">
