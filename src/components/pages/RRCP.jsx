@@ -105,6 +105,7 @@ useEffect(() => {
   const [selectedAssigningDoctorMapping, setSelectedAssigningDoctorMapping] = useState({});
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
   const [rmpNames, setRmpNames] = useState([]);
+  const [doctorProductivity, setDoctorProductivity] = useState({});
 
 useEffect(() => {
   const fetchRMPs = async () => {
@@ -1594,9 +1595,13 @@ const handleSubmitNewDoctor = async () => {
   const handleSaveRefDoctor = async (docData) => {
     const newRefDoctor = editedRefDoctors[docData.id];
     const newRMP = editedRMP[docData.id];
+    const newAssigningDoctor = selectedAssigningDoctorMapping[docData.id];
+    const newProductivity = doctorProductivity[docData.id];  
   
     const refDoctorChanged = newRefDoctor && newRefDoctor !== docData['Referring Doctor'];
     const rmpChanged = newRMP && newRMP !== docData['RMP'];
+    const assigningDoctorChanged = newAssigningDoctor && newAssigningDoctor !== docData.assigningDoctorId;
+    const productivityChanged = newProductivity && newProductivity !== docData.docproductivity;
   
     if (!refDoctorChanged && !rmpChanged) return;
   
@@ -1612,6 +1617,14 @@ const handleSubmitNewDoctor = async () => {
       }
       if (rmpChanged) {
         updateData['RMP'] = newRMP;
+      }
+      if (assigningDoctorChanged) {
+        updateData['assigningDoctorId'] = newAssigningDoctor;
+        updateData['assigningDoctorName'] =
+          assigningDoctors.find(d => d.assignId === newAssigningDoctor)?.name || '';
+      }
+      if (productivityChanged) {
+        updateData['docproductivity'] = newProductivity;
       }
   
       await updateDoc(doc(db, 'uploads', docData.id), updateData);
@@ -1634,25 +1647,36 @@ const handleSubmitNewDoctor = async () => {
     const newSDisPayable = editedSDisPayable[docData.id];
     const newAdjustment = editedAdjustment[docData.id];
     const newAdjRemarks = editedAdjRemarks[docData.id];
-  
+    const newAssigningDoctor = selectedAssigningDoctorMapping[docData.id];
+    const newProductivity = doctorProductivity[docData.id];  
+    
     // If nothing was edited, return early
     if (
       !newRMP &&
       !newPRO &&
       newSDisPayable === undefined &&
       newAdjustment === undefined &&
-      newAdjRemarks === undefined
+      newAdjRemarks === undefined &&
+      newAssigningDoctor === undefined &&
+      newProductivity === undefined
     ) {
       return;
     }
-  
+    
     const updatePayload = {};
-  
+    
     if (newRMP) updatePayload.RMP = newRMP;
     if (newPRO) updatePayload.PRO_new = newPRO;
     if (newSDisPayable !== undefined) updatePayload.sDisPayable = Number(newSDisPayable) || 0;
     if (newAdjustment !== undefined) updatePayload.userSDis = Number(newAdjustment) || 0;
     if (newAdjRemarks !== undefined) updatePayload.adjustmentRemarks = newAdjRemarks;
+    if (newAssigningDoctor !== undefined) {
+       updatePayload.assigningDoctorId = newAssigningDoctor;
+      updatePayload.assigningDoctorName =
+           assigningDoctors.find(d => d.assignId === newAssigningDoctor)?.name || '';
+       }
+    if (newProductivity !== undefined) updatePayload.docproductivity = newProductivity;
+    
   
     try {
       await updateDoc(doc(db, "uploads", docData.id), updatePayload);
@@ -1667,6 +1691,96 @@ const handleSubmitNewDoctor = async () => {
       alert("Failed to save");
     }
   };
+
+  //update below function for kashis
+const handleSaveSDis = async (doc) => {
+  const isSpecialUser = currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1';
+
+  const proName = selectedPRO[doc.id];
+  const selectedAssigningDoctorId = selectedAssigningDoctorMapping[doc.id];
+  const selectedAssigningDoctorName =
+    assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)?.name || '';
+    const productivityValue = doctorProductivity[doc.id]; // 🔹 Get productivity from state
+
+  // 🔹 Special user logic
+  if (isSpecialUser) {
+    if (!selectedAssigningDoctorId) {
+      alert('Please select an assigning doctor');
+      return;
+    }
+    try {
+      await updateDoc(docRef(db, 'uploads', doc.id), {
+        assigningDoctorId: selectedAssigningDoctorId,
+        assigningDoctorName: selectedAssigningDoctorName,
+        ...(productivityValue !== undefined && { docproductivity: productivityValue }) // include if set
+      });
+      alert('Assigning Doctor saved');
+    } catch (error) {
+      console.error('❌ Error saving assigning doctor:', error);
+      alert('Failed to save assigning doctor.');
+    }
+    return;
+  }
+
+  // 🔹 Normal user logic
+  const rawUserSDis = editing[doc.id];
+  const userSDis =
+    rawUserSDis !== undefined && rawUserSDis !== ''
+      ? parseFloat(rawUserSDis)
+      : null;
+
+ if (rawUserSDis !== undefined && rawUserSDis !== '' && isNaN(userSDis)) {
+    alert('Enter valid S. Dis');
+    return;
+  } 
+
+  const adjustmentRemarks = remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? '';
+
+  let updatePayload = {
+    adjustmentRemarks,
+  };
+
+  // If userSDis is given, add approval fields
+  if (userSDis !== null) {
+    updatePayload = {
+      ...updatePayload,
+      userSDis,
+      sDisAdded: true,
+      approved: false,
+      sDisAddedAt: new Date().toISOString(),
+      sDisAddedByName: currentUserInfo.name,
+      sDisAddedByUid: currentUserInfo.uid,
+    };
+  }
+
+  // Add PRO if selected
+  if (proName) {
+    updatePayload.PRO = proName;
+  }
+
+  // Add assigning doctor if selected
+  if (selectedAssigningDoctorId) {
+    updatePayload.assigningDoctorId = selectedAssigningDoctorId;
+    updatePayload.assigningDoctorName = selectedAssigningDoctorName;
+  }
+
+  // 🔹 Add doctor productivity if set
+  if (productivityValue !== undefined) {
+    updatePayload.docproductivity = productivityValue;
+  }
+
+  try {
+    await updateDoc(docRef(db, 'uploads', doc.id), updatePayload);
+    alert(
+      userSDis !== null
+        ? 'Data saved, pending admin approval'
+        : 'Data saved successfully'
+    );
+  } catch (error) {
+    console.error('❌ Error saving data:', error);
+    alert('Failed to save data.');
+  }
+};
   
   
 
@@ -1961,88 +2075,7 @@ function handleAssigningDoctorChange(rowId, doctorId) {
   //console.log(`✅ Changed assigning doctor for row ${rowId} → ${doctorId || 'None'}`);
 }
 
-//update below function for kashis
-const handleSaveSDis = async (doc) => {
-  const isSpecialUser = currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1';
 
-  const proName = selectedPRO[doc.id];
-  const selectedAssigningDoctorId = selectedAssigningDoctorMapping[doc.id];
-  const selectedAssigningDoctorName =
-    assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)?.name || '';
-
-  // 🔹 Special user logic
-  if (isSpecialUser) {
-    if (!selectedAssigningDoctorId) {
-      alert('Please select an assigning doctor');
-      return;
-    }
-    try {
-      await updateDoc(docRef(db, 'uploads', doc.id), {
-        assigningDoctorId: selectedAssigningDoctorId,
-        assigningDoctorName: selectedAssigningDoctorName,
-      });
-      alert('Assigning Doctor saved');
-    } catch (error) {
-      console.error('❌ Error saving assigning doctor:', error);
-      alert('Failed to save assigning doctor.');
-    }
-    return;
-  }
-
-  // 🔹 Normal user logic
-  const rawUserSDis = editing[doc.id];
-  const userSDis =
-    rawUserSDis !== undefined && rawUserSDis !== ''
-      ? parseFloat(rawUserSDis)
-      : null;
-
- if (rawUserSDis !== undefined && rawUserSDis !== '' && isNaN(userSDis)) {
-    alert('Enter valid S. Dis');
-    return;
-  } 
-
-  const adjustmentRemarks = remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? '';
-
-  let updatePayload = {
-    adjustmentRemarks,
-  };
-
-  // If userSDis is given, add approval fields
-  if (userSDis !== null) {
-    updatePayload = {
-      ...updatePayload,
-      userSDis,
-      sDisAdded: true,
-      approved: false,
-      sDisAddedAt: new Date().toISOString(),
-      sDisAddedByName: currentUserInfo.name,
-      sDisAddedByUid: currentUserInfo.uid,
-    };
-  }
-
-  // Add PRO if selected
-  if (proName) {
-    updatePayload.PRO = proName;
-  }
-
-  // Add assigning doctor if selected
-  if (selectedAssigningDoctorId) {
-    updatePayload.assigningDoctorId = selectedAssigningDoctorId;
-    updatePayload.assigningDoctorName = selectedAssigningDoctorName;
-  }
-
-  try {
-    await updateDoc(docRef(db, 'uploads', doc.id), updatePayload);
-    alert(
-      userSDis !== null
-        ? 'Data saved, pending admin approval'
-        : 'Data saved successfully'
-    );
-  } catch (error) {
-    console.error('❌ Error saving data:', error);
-    alert('Failed to save data.');
-  }
-};
 
 
 const renderTable = () => {
@@ -2070,6 +2103,8 @@ const renderTable = () => {
     { key: 'difference', label: 'New Payable' },
     { key: 'status', label: 'Status' },
     { key: 'Visit Date Time', label: 'Date' },
+    { key: 'docproductivity', label: 'Doctor Productivity' },
+    { key: 'assignDoctor', label: 'Assigning Doctor' },
     { key: 'action', label: 'Action' },
   ];
 
@@ -2081,13 +2116,13 @@ const renderTable = () => {
   if (activeTab === 'unmatchedDoctor') {
     columns.push({ key: 'mapDoctors', label: 'Map Doctors' });
   }
-  if (activeTab === 'matched') {
+/*   if (activeTab === 'matched') {
     const actionIndex = columns.findIndex(col => col.key === 'action');
     if (actionIndex > 0) {
       columns.splice(actionIndex, 0, { key: 'assignDoctor', label: 'Assigning Doctor' });
       //columns.splice(actionIndex - 3, 0, { key: 'adjustmentRemarks', label: 'Adjustment Remarks' });
     }
-  }
+  } */
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden">
@@ -2330,6 +2365,19 @@ const renderTable = () => {
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3 border-r border-gray-100">
+  <input
+    type="text"
+    value={doctorProductivity[doc.id] ?? doc.docproductivity ?? ''}
+    onChange={(e) =>
+      setDoctorProductivity(prev => ({ ...prev, [doc.id]: e.target.value }))
+    }
+    className="text-sm w-40 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+    placeholder="Enter doctor productivity"
+    //disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
+  />
+</td>
+
                         {activeTab === 'matched' && (
                           <>
                           <td className="px-4 py-3 border-r border-gray-100 relative z-50">
@@ -2457,7 +2505,7 @@ const renderTable = () => {
                               {status}
                             </span>
                           )}
-                        </td>
+                        </td>     
                         <td className="px-4 py-3 text-sm text-gray-600 border-r border-gray-100">
                           {date && (
                             <div className="flex items-center">
@@ -2468,6 +2516,95 @@ const renderTable = () => {
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3 border-r border-gray-100">
+  <input
+    type="text"
+    value={doctorProductivity[doc.id] ?? doc.docproductivity ?? ''}
+    onChange={(e) =>
+      setDoctorProductivity(prev => ({ ...prev, [doc.id]: e.target.value }))
+    }
+    className="text-sm w-40 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+    placeholder="Enter doctor productivity"
+    disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
+  />
+</td>
+
+{(activeTab === 'empty' || activeTab === 'self') && (
+  <>
+    <td className="px-4 py-3 border-r border-gray-100 relative z-50">
+      <Select
+        className="text-sm w-64"
+        classNamePrefix="react-select"
+        styles={{
+          control: (base, state) => ({
+            ...base,
+            minHeight: '40px',
+            fontSize: '14px',
+            border: '2px solid #e5e7eb',
+            borderRadius: '8px',
+            boxShadow: state.isFocused
+              ? '0 0 0 3px rgba(59, 130, 246, 0.1)'
+              : 'none',
+            '&:hover': {
+              borderColor: '#3b82f6',
+            },
+          }),
+          option: (base, state) => ({
+            ...base,
+            fontSize: '14px',
+            padding: '12px 16px',
+            backgroundColor: state.isSelected
+              ? '#3b82f6'
+              : state.isFocused
+              ? '#eff6ff'
+              : 'white',
+            color: state.isSelected ? 'white' : '#374151',
+          }),
+          menu: base => ({
+            ...base,
+            zIndex: 9999,
+            borderRadius: '8px',
+            boxShadow:
+              '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+          }),
+          menuPortal: base => ({ ...base, zIndex: 9999 }),
+        }}
+        menuPortalTarget={document.body}
+        options={assigningDoctors.map(doctor => ({
+          label: doctor.name,
+          value: doctor.assignId,
+        }))}
+        value={
+          !selectedAssigningDoctorMapping[doc.id] && doc.assigningDoctorId
+            ? {
+                label:
+                  assigningDoctors.find(
+                    d => d.assignId === doc.assigningDoctorId
+                  )?.name || '',
+                value: doc.assigningDoctorId,
+              }
+            : selectedAssigningDoctorMapping[doc.id]
+            ? {
+                label:
+                  assigningDoctors.find(
+                    d =>
+                      d.assignId === selectedAssigningDoctorMapping[doc.id]
+                  )?.name || '',
+                value: selectedAssigningDoctorMapping[doc.id],
+              }
+            : null
+        }
+        onChange={option =>
+          handleAssigningDoctorChange(doc.id, option?.value || '')
+        }
+        placeholder="Select Doctor"
+        isClearable
+        menuPosition="fixed"
+      />
+    </td>
+  </>
+)}
+
                         <td className="px-4 py-3">
                           {(activeTab === 'empty' || activeTab === 'self') ? (
                             <button
