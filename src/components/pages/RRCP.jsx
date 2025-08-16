@@ -81,6 +81,11 @@ const [editedPRO, setEditedPRO] = useState({});
 const [unmatchedProData, setUnmatchedProData] = useState([]);
 const [unmatchedProCount, setUnmatchedProCount] = useState(0);
 
+const [editedSDisPayable, setEditedSDisPayable] = useState({});
+const [editedAdjustment, setEditedAdjustment] = useState({});
+const [editedAdjRemarks, setEditedAdjRemarks] = useState({});
+
+
 
 
 
@@ -99,6 +104,34 @@ useEffect(() => {
   const [assigningDoctors, setAssigningDoctors] = useState([]);
   const [selectedAssigningDoctorMapping, setSelectedAssigningDoctorMapping] = useState({});
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
+  const [rmpNames, setRmpNames] = useState([]);
+  const [doctorProductivity, setDoctorProductivity] = useState({});
+
+useEffect(() => {
+  const fetchRMPs = async () => {
+    try {
+      const rmpSnapshot = await getDocs(collection(db, 'RMP'));
+      const rmpList = [];
+
+      rmpSnapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data?.name) {
+          rmpList.push(data.name.trim());
+        }
+      });
+
+      // Sort alphabetically
+      rmpList.sort((a, b) => a.localeCompare(b));
+      setRmpNames(rmpList);
+
+    } catch (error) {
+      console.error('Error fetching RMPs:', error);
+    }
+  };
+
+  fetchRMPs();
+}, []);
+
 
 
   async function seedAssigningDoctors() {
@@ -708,7 +741,13 @@ const discountList = discountSnapshot.docs
         if (foundItems.length === billableItemsArray.length) {
           // Fully matched
           const totalDiscountAmountInMatched = parseFloat(uploadData['Total Discount Amount']) || 0;
-          const sDisPayable = totalDiscountPrice - totalDiscountAmountInMatched;
+          let sDisPayable = totalDiscountPrice - totalDiscountAmountInMatched;
+
+            // 🔹 Force both values to 0 if sDisPayable is negative
+  if (sDisPayable < 0) {
+    sDisPayable = 0;
+    totalDiscountPrice = 0;
+  }
 
           if (totalDiscountPrice === 0) {
             fullyMatchedDiscountNull++;
@@ -850,7 +889,7 @@ const discountList = discountSnapshot.docs
       const snapshot = await getDocs(collection(db, 'PRO'));
       const names = snapshot.docs
         .map(doc => doc.data().name)
-        .filter(name => name && name.toUpperCase() !== 'SELF'); // Exclude SELF
+       //.filter(name => name && name.toUpperCase() !== 'SELF'); // Exclude SELF
       setProNames(names);
     };
 
@@ -1524,71 +1563,227 @@ const handleSubmitNewDoctor = async () => {
 
 
 
+  
+  const getNextRmpId = async () => {
+    const snapshot = await getDocs(collection(db, 'RMP'));
+    let maxIdNum = 0;
+  
+    snapshot.forEach((doc) => {
+      const match = doc.id.match(/^RMP(\d+)$/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxIdNum) maxIdNum = num;
+      }
+    });
+  
+    const nextIdNum = maxIdNum + 1;
+    return `RMP${String(nextIdNum).padStart(3, '0')}`;
+  };
+  
+  const saveRmpIfNew = async (newRMP) => {
+    if (!newRMP || rmpNames.includes(newRMP)) return;
+  
+    const nextId = await getNextRmpId();
+    await setDoc(doc(db, 'RMP', nextId), {
+      RMP: newRMP,
+      savedAt: new Date().toISOString(),
+    });
+    setRmpNames((prev) => [...prev, newRMP].sort());
+  };
+  
+  // --- Updated handleSaveRefDoctor ---
+  const handleSaveRefDoctor = async (docData) => {
+    const newRefDoctor = editedRefDoctors[docData.id];
+    const newRMP = editedRMP[docData.id];
+    const newAssigningDoctor = selectedAssigningDoctorMapping[docData.id];
+    const newProductivity = doctorProductivity[docData.id];  
+  
+    const refDoctorChanged = newRefDoctor && newRefDoctor !== docData['Referring Doctor'];
+    const rmpChanged = newRMP && newRMP !== docData['RMP'];
+    const assigningDoctorChanged = newAssigningDoctor && newAssigningDoctor !== docData.assigningDoctorId;
+    const productivityChanged = newProductivity && newProductivity !== docData.docproductivity;
+  
+    if (!refDoctorChanged && !rmpChanged) return;
+  
+    try {
+      const updateData = {
+        require_approval: true,
+        referringDoctorNameAddedByName: currentUserInfo.name,
+        referringDoctorNameAddedByUid: currentUserInfo.uid,
+      };
+  
+      if (refDoctorChanged) {
+        updateData['Referring Doctor_new'] = newRefDoctor;
+      }
+      if (rmpChanged) {
+        updateData['RMP'] = newRMP;
+      }
+      if (assigningDoctorChanged) {
+        updateData['assigningDoctorId'] = newAssigningDoctor;
+        updateData['assigningDoctorName'] =
+          assigningDoctors.find(d => d.assignId === newAssigningDoctor)?.name || '';
+      }
+      if (productivityChanged) {
+        updateData['docproductivity'] = newProductivity;
+      }
+  
+      await updateDoc(doc(db, 'uploads', docData.id), updateData);
+  
+      if (rmpChanged) {
+        await saveRmpIfNew(newRMP);
+      }
+  
+      alert("Referring doctor and/or RMP updated");
+    } catch (error) {
+      console.error('Error updating referring doctor or RMP:', error);
+      alert("Failed to update referring doctor or RMP.");
+    }
+  };
+  
+  // --- Updated handleSaveRMP ---
+  const handleSaveRMP = async (docData) => {
+    const newRMP = editedRMP[docData.id];
+    const newPRO = editedPRO[docData.id];
+    const newSDisPayable = editedSDisPayable[docData.id];
+    const newAdjustment = editedAdjustment[docData.id];
+    const newAdjRemarks = editedAdjRemarks[docData.id];
+    const newAssigningDoctor = selectedAssigningDoctorMapping[docData.id];
+    const newProductivity = doctorProductivity[docData.id];  
+    
+    // If nothing was edited, return early
+    if (
+      !newRMP &&
+      !newPRO &&
+      newSDisPayable === undefined &&
+      newAdjustment === undefined &&
+      newAdjRemarks === undefined &&
+      newAssigningDoctor === undefined &&
+      newProductivity === undefined
+    ) {
+      return;
+    }
+    
+    const updatePayload = {};
+    
+    if (newRMP) updatePayload.RMP = newRMP;
+    if (newPRO) updatePayload.PRO_new = newPRO;
+    if (newSDisPayable !== undefined) updatePayload.sDisPayable = Number(newSDisPayable) || 0;
+    if (newAdjustment !== undefined) updatePayload.userSDis = Number(newAdjustment) || 0;
+    if (newAdjRemarks !== undefined) updatePayload.adjustmentRemarks = newAdjRemarks;
+    if (newAssigningDoctor !== undefined) {
+       updatePayload.assigningDoctorId = newAssigningDoctor;
+      updatePayload.assigningDoctorName =
+           assigningDoctors.find(d => d.assignId === newAssigningDoctor)?.name || '';
+       }
+    if (newProductivity !== undefined) updatePayload.docproductivity = newProductivity;
+    
+  
+    try {
+      await updateDoc(doc(db, "uploads", docData.id), updatePayload);
+  
+      if (newRMP) {
+        await saveRmpIfNew(newRMP);
+      }
+  
+      alert("Saved successfully");
+    } catch (error) {
+      console.error("Failed to update record:", error);
+      alert("Failed to save");
+    }
+  };
 
+  //update below function for kashis
+const handleSaveSDis = async (doc) => {
+  const isSpecialUser = currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1';
 
-  const handleSaveRefDoctor = async (doc) => {
-  console.log("doc", doc);
+  const proName = selectedPRO[doc.id];
+  const selectedAssigningDoctorId = selectedAssigningDoctorMapping[doc.id];
+  const selectedAssigningDoctorName =
+    assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)?.name || '';
+    const productivityValue = doctorProductivity[doc.id]; // 🔹 Get productivity from state
 
-  const newRefDoctor = editedRefDoctors[doc.id];
-  const newRMP = editedRMP[doc.id];
+  // 🔹 Special user logic
+  if (isSpecialUser) {
+    if (!selectedAssigningDoctorId) {
+      alert('Please select an assigning doctor');
+      return;
+    }
+    try {
+      await updateDoc(docRef(db, 'uploads', doc.id), {
+        assigningDoctorId: selectedAssigningDoctorId,
+        assigningDoctorName: selectedAssigningDoctorName,
+        ...(productivityValue !== undefined && { docproductivity: productivityValue }) // include if set
+      });
+      alert('Assigning Doctor saved');
+    } catch (error) {
+      console.error('❌ Error saving assigning doctor:', error);
+      alert('Failed to save assigning doctor.');
+    }
+    return;
+  }
 
-  const refDoctorChanged = newRefDoctor && newRefDoctor !== doc['Referring Doctor'];
-  const rmpChanged = newRMP && newRMP !== doc['RMP'];
+  // 🔹 Normal user logic
+  const rawUserSDis = editing[doc.id];
+  const userSDis =
+    rawUserSDis !== undefined && rawUserSDis !== ''
+      ? parseFloat(rawUserSDis)
+      : null;
 
-  if (!refDoctorChanged && !rmpChanged) return;
+ if (rawUserSDis !== undefined && rawUserSDis !== '' && isNaN(userSDis)) {
+    alert('Enter valid S. Dis');
+    return;
+  } 
 
-  if (doc.processedStatus !== 'empty') {
-    console.warn(`⚠️ Document ${doc.id} has processedStatus "${doc.processedStatus}", expected "empty"`);
+  const adjustmentRemarks = remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? '';
+
+  let updatePayload = {
+    adjustmentRemarks,
+  };
+
+  // If userSDis is given, add approval fields
+  if (userSDis !== null) {
+    updatePayload = {
+      ...updatePayload,
+      userSDis,
+      sDisAdded: true,
+      approved: false,
+      sDisAddedAt: new Date().toISOString(),
+      sDisAddedByName: currentUserInfo.name,
+      sDisAddedByUid: currentUserInfo.uid,
+    };
+  }
+
+  // Add PRO if selected
+  if (proName) {
+    updatePayload.PRO = proName;
+  }
+
+  // Add assigning doctor if selected
+  if (selectedAssigningDoctorId) {
+    updatePayload.assigningDoctorId = selectedAssigningDoctorId;
+    updatePayload.assigningDoctorName = selectedAssigningDoctorName;
+  }
+
+  // 🔹 Add doctor productivity if set
+  if (productivityValue !== undefined) {
+    updatePayload.docproductivity = productivityValue;
   }
 
   try {
-    const ref = docRef(db, 'uploads', doc.id);
-    const updateData = {
-      require_approval: true,
-      referringDoctorNameAddedByName: currentUserInfo.name,
-      referringDoctorNameAddedByUid: currentUserInfo.uid,
-    };
-
-    if (refDoctorChanged) {
-      updateData['Referring Doctor_new'] = newRefDoctor;
-    }
-
-    if (rmpChanged) {
-      updateData['RMP'] = newRMP; // ✅ Direct update instead of RMP_new
-    }
-
-    await updateDoc(ref, updateData);
-    alert("Referring doctor and/or RMP updated");
+    await updateDoc(docRef(db, 'uploads', doc.id), updatePayload);
+    alert(
+      userSDis !== null
+        ? 'Data saved, pending admin approval'
+        : 'Data saved successfully'
+    );
   } catch (error) {
-    console.error('Error updating referring doctor or RMP:', error);
-    alert("Failed to update referring doctor or RMP.");
+    console.error('❌ Error saving data:', error);
+    alert('Failed to save data.');
   }
 };
-
-
-  const handleSaveRMP = async (docData) => {
-  const newRMP = editedRMP[docData.id];
-  const newPRO = editedPRO[docData.id];
-
-  // Skip if neither field is updated
-  if (!newRMP && !newPRO) return;
-
-  const updatePayload = {};
-  if (newRMP) updatePayload.RMP = newRMP;
-  if (newPRO) updatePayload.PRO_new = newPRO;
-
-
-  try {
-    await updateDoc(doc(db, 'uploads', docData.id), updatePayload);
-
-    console.log(`RMP/PRO updated for ${docData.id}`);
+  
   
 
-  } catch (error) {
-    console.error('Failed to update RMP/PRO:', error);
-  }
-
-};
 
 
 
@@ -1685,8 +1880,6 @@ const getFilteredDataForTab = (tabName) => {
     return serialA - serialB;
   });
 };
-
-
 const handleDownloadExcel = async () => {
   const workbook = new ExcelJS.Workbook();
 
@@ -1882,69 +2075,8 @@ function handleAssigningDoctorChange(rowId, doctorId) {
   //console.log(`✅ Changed assigning doctor for row ${rowId} → ${doctorId || 'None'}`);
 }
 
-//update below function for kashis
-const handleSaveSDis = async (doc) => {
-  const userSDis = parseFloat(editing[doc.id]);
-  if (isNaN(userSDis)) {
-    alert('Enter valid S. Dis'); // dont show this laert to kashis 
-    return;
-  }
-  
-  const adjustmentRemarks = remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? '';
 
-  // Debug check for safety
-  if (doc.processedStatus !== 'matched') {
-    console.warn(
-      `⚠️ Document ${doc.id} has processedStatus "${doc.processedStatus}", expected "matched"`
-    );
-  }
 
-  // PRO selection
-  const proName = selectedPRO[doc.id];
-
-  // Assigning doctor selection
-  const selectedAssigningDoctorId = selectedAssigningDoctorMapping[doc.id];
-  const selectedAssigningDoctorName =
-    assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)?.name || '';
-
-  // Payload // this payload wont be shown to kashis
-  const updatePayload = {
-    userSDis,
-    adjustmentRemarks,
-    sDisAdded: true,
-    approved: false,
-    sDisAddedAt: new Date().toISOString(),
-    sDisAddedByName: currentUserInfo.name,
-    sDisAddedByUid: currentUserInfo.uid,
-  };
-
-  // Add PRO if selected // not needed for kashis
-  if (proName) {
-    updatePayload.PRO = proName;
-  }
-
-  // Add assigning doctor if selected // only kashis will update this
-  if (selectedAssigningDoctorId) {
-    updatePayload.assigningDoctorId = selectedAssigningDoctorId;
-    updatePayload.assigningDoctorName = selectedAssigningDoctorName;
-  } else {
-    console.warn(`⚠️ No assigning doctor selected for document ${doc.id}`);
-  }
-
-  console.log(updatePayload);
-
-  try {
-    await updateDoc(docRef(db, 'uploads', doc.id), updatePayload);
-    alert(
-      proName || selectedAssigningDoctorId
-        ? 'S. Dis, PRO, and Assigning Doctor saved, pending admin approval'
-        : 'S. Dis saved, pending admin approval'
-    );
-  } catch (error) {
-    console.error('❌ Error saving S. Dis:', error);
-    alert('Failed to save S. Dis.');
-  }
-};
 
 const renderTable = () => {
   const filtered = filterData();
@@ -1967,9 +2099,12 @@ const renderTable = () => {
     { key: 'discountPrice', label: 'S. Dis Master' },
     { key: 'sDisPayable', label: 'S. Dis Payable' },
     { key: 'userSDis', label: 'Adjustment' },
+    { key: 'adjustmentRemarks', label: 'Adjustment Remarks' }, // Always present
     { key: 'difference', label: 'New Payable' },
     { key: 'status', label: 'Status' },
     { key: 'Visit Date Time', label: 'Date' },
+    { key: 'docproductivity', label: 'Doctor Productivity' },
+    { key: 'assignDoctor', label: 'Assigning Doctor' },
     { key: 'action', label: 'Action' },
   ];
 
@@ -1981,13 +2116,13 @@ const renderTable = () => {
   if (activeTab === 'unmatchedDoctor') {
     columns.push({ key: 'mapDoctors', label: 'Map Doctors' });
   }
-  if (activeTab === 'matched') {
+/*   if (activeTab === 'matched') {
     const actionIndex = columns.findIndex(col => col.key === 'action');
     if (actionIndex > 0) {
       columns.splice(actionIndex, 0, { key: 'assignDoctor', label: 'Assigning Doctor' });
-      columns.splice(actionIndex - 3, 0, { key: 'adjustmentRemarks', label: 'Adjustment Remarks' });
+      //columns.splice(actionIndex - 3, 0, { key: 'adjustmentRemarks', label: 'Adjustment Remarks' });
     }
-  }
+  } */
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden">
@@ -2105,44 +2240,60 @@ const renderTable = () => {
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Doctor']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
-                      {activeTab === 'self' ? (
-                        <input
-                          type="text"
-                          value={editedPRO[doc.id] ?? doc['PRO_new'] ?? doc['PRO'] ?? ''}
-                          onChange={(e) =>
-                            setEditedPRO((prev) => ({
-                              ...prev,
-                              [doc.id]: e.target.value,
-                            }))
-                          }
-                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
-                          placeholder="Enter PRO..."
-                        />
-                      ) : (
-                        <span className="text-gray-700">{doc['PRO_new'] || doc['PRO'] || 'NA'}</span>
-                      )}
-                    </td>
+  {activeTab === 'self' ? (
+    <select
+      value={editedPRO[doc.id] ?? doc['PRO_new'] ?? doc['PRO'] ?? ''}
+      onChange={(e) =>
+        setEditedPRO((prev) => ({
+          ...prev,
+          [doc.id]: e.target.value,
+        }))
+      }
+      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
+    >
+      <option value="">Select PRO</option>
+      {proNames.map((pro) => (
+        <option key={pro} value={pro}>
+          {pro}
+        </option>
+      ))}
+    </select>
+  ) : (
+    <span className="text-gray-700">
+      {doc['PRO_new'] || doc['PRO'] || 'NA'}
+    </span>
+  )}
+</td>
+
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100 max-w-xs">
                       <div className="whitespace-pre-wrap break-words line-clamp-3">{doc['Notes'] || '-'}</div>
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
-                      {(activeTab === 'self' || activeTab === 'empty') ? (
-                        <input
-                          type="text"
-                          value={editedRMP[doc.id] ?? doc['RMP'] ?? ''}
-                          onChange={(e) =>
-                            setEditedRMP((prev) => ({
-                              ...prev,
-                              [doc.id]: e.target.value,
-                            }))
-                          }
-                          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
-                          placeholder="Enter RMP..."
-                        />
-                      ) : (
-                        <span className="text-gray-700">{doc['RMP'] || '-'}</span>
-                      )}
-                    </td>
+  {(activeTab === 'self' || activeTab === 'empty') ? (
+    <>
+      <input
+        list={`rmp-options-${doc.id}`}
+        value={editedRMP[doc.id] ?? doc['RMP'] ?? ''}
+        onChange={(e) =>
+          setEditedRMP((prev) => ({
+            ...prev,
+            [doc.id]: e.target.value,
+          }))
+        }
+        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
+        placeholder="Select or enter RMP..."
+      />
+      <datalist id={`rmp-options-${doc.id}`}>
+        {rmpNames.map((rmp) => (
+          <option key={rmp} value={rmp} />
+        ))}
+      </datalist>
+    </>
+  ) : (
+    <span className="text-gray-700">{doc['RMP'] || '-'}</span>
+  )}
+</td>
+
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100 text-center">{doc['# billable items']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Billable Items']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Visit Description']}</td>
@@ -2151,7 +2302,22 @@ const renderTable = () => {
                     <td className="px-4 py-3 text-sm font-semibold text-blue-700 border-r border-gray-100">₹{Math.floor(doc['Total Net Price'] || 0)}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['INCENTIVE_GROUP']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">₹{doc.discountPrice === null ? '0' : doc.discountPrice}</td>
-                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">₹{Math.floor(doc.sDisPayable === null ? 'N/A' : doc.sDisPayable)}</td>
+                   {/* sDisPayable column */}
+<td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+  {activeTab === 'self' ? (
+    <input
+      type="number"
+      value={editedSDisPayable?.[doc.id] ?? doc.sDisPayable ?? ''}
+      onChange={(e) =>
+        setEditedSDisPayable(prev => ({ ...prev, [doc.id]: e.target.value }))
+      }
+      className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+      placeholder="0"
+    />
+  ) : (
+    <>₹{Math.floor(doc.sDisPayable === null ? 0 : doc.sDisPayable)}</>
+  )}
+</td>
 
                     {activeTab === 'matched' || activeTab === 'delayCashier' || activeTab === 'delayProToDoctor' ? (
                       <>
@@ -2162,18 +2328,20 @@ const renderTable = () => {
                             onChange={(e) => handleInputChange(doc.id, e.target.value)}
                             className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-200"
                             placeholder="0"
+                            disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
                           />
                         </td>
                           {/* Adjustment Remarks Input */}
-<td className="px-4 py-3 border-r border-gray-100">
-  <input
-    type="text"
-    value={remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? ''}
-    onChange={(e) => setRemarksEditing(prev => ({ ...prev, [doc.id]: e.target.value }))}
-    className="text-sm w-64 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
-    placeholder="Enter adjustment remarks"
-  />
-</td>
+                          <td className="px-4 py-3 border-r border-gray-100">
+                          <input
+                          type="text"
+                          value={remarksEditing[doc.id] ?? doc.adjustmentRemarks ?? ''}
+                           onChange={(e) => setRemarksEditing(prev => ({ ...prev, [doc.id]: e.target.value }))}
+                          className="text-sm w-64 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+                          placeholder="Enter adjustment remarks"
+                          disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
+                          />
+                         </td>
                         <td className="px-4 py-3 text-sm font-semibold text-purple-700 border-r border-gray-100">₹{Math.floor(difference)}</td>
                         <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
                           {status && (
@@ -2197,6 +2365,19 @@ const renderTable = () => {
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3 border-r border-gray-100">
+  <input
+    type="text"
+    value={doctorProductivity[doc.id] ?? doc.docproductivity ?? ''}
+    onChange={(e) =>
+      setDoctorProductivity(prev => ({ ...prev, [doc.id]: e.target.value }))
+    }
+    className="text-sm w-40 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+    placeholder="Enter doctor productivity"
+    //disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
+  />
+</td>
+
                         {activeTab === 'matched' && (
                           <>
                           <td className="px-4 py-3 border-r border-gray-100 relative z-50">
@@ -2280,7 +2461,38 @@ const renderTable = () => {
                       </>
                     ) : (
                       <>
-                        <td className="px-4 py-3 text-sm text-gray-400 border-r border-gray-100">-</td>
+                        {/* Adjustment column */}
+<td className="px-4 py-3 border-r border-gray-100">
+  {activeTab === 'self' ? (
+    <input
+      type="number"
+      value={editedAdjustment?.[doc.id] ?? doc.userSDis ?? ''}
+      onChange={(e) =>
+        setEditedAdjustment(prev => ({ ...prev, [doc.id]: e.target.value }))
+      }
+      className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+      placeholder="0"
+    />
+  ) : (
+    <span className="text-gray-400">-</span>
+  )}
+</td>
+{/* Adjustment Remarks column */}
+<td className="px-4 py-3 border-r border-gray-100">
+  {activeTab === 'self' ? (
+    <input
+      type="text"
+      value={editedAdjRemarks?.[doc.id] ?? doc.adjustmentRemarks ?? ''}
+      onChange={(e) =>
+        setEditedAdjRemarks(prev => ({ ...prev, [doc.id]: e.target.value }))
+      }
+      className="text-sm w-64 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+      placeholder="Enter adjustment remarks"
+    />
+  ) : (
+    <span className="text-gray-400">-</span>
+  )}
+</td>
                         <td className="px-4 py-3 text-sm text-gray-400 border-r border-gray-100">-</td>
                         <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
                           {status !== '-' && (
@@ -2293,7 +2505,7 @@ const renderTable = () => {
                               {status}
                             </span>
                           )}
-                        </td>
+                        </td>     
                         <td className="px-4 py-3 text-sm text-gray-600 border-r border-gray-100">
                           {date && (
                             <div className="flex items-center">
@@ -2304,6 +2516,95 @@ const renderTable = () => {
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3 border-r border-gray-100">
+  <input
+    type="text"
+    value={doctorProductivity[doc.id] ?? doc.docproductivity ?? ''}
+    onChange={(e) =>
+      setDoctorProductivity(prev => ({ ...prev, [doc.id]: e.target.value }))
+    }
+    className="text-sm w-40 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
+    placeholder="Enter doctor productivity"
+    disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
+  />
+</td>
+
+{(activeTab === 'empty' || activeTab === 'self') && (
+  <>
+    <td className="px-4 py-3 border-r border-gray-100 relative z-50">
+      <Select
+        className="text-sm w-64"
+        classNamePrefix="react-select"
+        styles={{
+          control: (base, state) => ({
+            ...base,
+            minHeight: '40px',
+            fontSize: '14px',
+            border: '2px solid #e5e7eb',
+            borderRadius: '8px',
+            boxShadow: state.isFocused
+              ? '0 0 0 3px rgba(59, 130, 246, 0.1)'
+              : 'none',
+            '&:hover': {
+              borderColor: '#3b82f6',
+            },
+          }),
+          option: (base, state) => ({
+            ...base,
+            fontSize: '14px',
+            padding: '12px 16px',
+            backgroundColor: state.isSelected
+              ? '#3b82f6'
+              : state.isFocused
+              ? '#eff6ff'
+              : 'white',
+            color: state.isSelected ? 'white' : '#374151',
+          }),
+          menu: base => ({
+            ...base,
+            zIndex: 9999,
+            borderRadius: '8px',
+            boxShadow:
+              '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+          }),
+          menuPortal: base => ({ ...base, zIndex: 9999 }),
+        }}
+        menuPortalTarget={document.body}
+        options={assigningDoctors.map(doctor => ({
+          label: doctor.name,
+          value: doctor.assignId,
+        }))}
+        value={
+          !selectedAssigningDoctorMapping[doc.id] && doc.assigningDoctorId
+            ? {
+                label:
+                  assigningDoctors.find(
+                    d => d.assignId === doc.assigningDoctorId
+                  )?.name || '',
+                value: doc.assigningDoctorId,
+              }
+            : selectedAssigningDoctorMapping[doc.id]
+            ? {
+                label:
+                  assigningDoctors.find(
+                    d =>
+                      d.assignId === selectedAssigningDoctorMapping[doc.id]
+                  )?.name || '',
+                value: selectedAssigningDoctorMapping[doc.id],
+              }
+            : null
+        }
+        onChange={option =>
+          handleAssigningDoctorChange(doc.id, option?.value || '')
+        }
+        placeholder="Select Doctor"
+        isClearable
+        menuPosition="fixed"
+      />
+    </td>
+  </>
+)}
+
                         <td className="px-4 py-3">
                           {(activeTab === 'empty' || activeTab === 'self') ? (
                             <button
