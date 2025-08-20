@@ -19,11 +19,11 @@ import * as XLSX from 'xlsx';
 import { Download, Filter, X } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import Select from 'react-select';
-import ExcelJS from 'exceljs'
-
+import ExcelJS from 'exceljs';
 
 const DoctorMatcher = () => {
   const [loading, setLoading] = useState(false);
+  const [lastDate, setLastDate] = useState('');
 
   // Matched data (both fully matched and partial/unmatched discount)
   const [matchedData, setMatchedData] = useState([]);
@@ -482,6 +482,7 @@ const doctorList = doctorSnapshot.docs
       });
 
       let matchedCount = 0;
+      let unpaidCount=0;
       let unmatchedProCount=0;
       let notMatchedCount = 0;
       let emptyCount = 0;
@@ -522,6 +523,7 @@ const doctorList = doctorSnapshot.docs
 
         const referringDoctor = uploadData['Referring Doctor'];
         const notes = uploadData['Notes'];
+        const receipt= uploadData['Receipt Status']
 
         if (!referringDoctor || referringDoctor.trim() === '') {
           // Empty Referring Doctor
@@ -553,10 +555,24 @@ const doctorList = doctorSnapshot.docs
           continue;
         }
 
+        if (receipt === 'Unpaid') {
+          // SELF referring doctor
+
+          batch.update(doc(db, 'uploads', uploadDoc.id), {
+            processedStatus: 'Unpaid',
+            matched: true,
+            reason: 'UNPAID',
+            unpaidAddedAt: now,
+          });
+          unpaidCount++;
+          continue;
+        }
         const doctorInfo = doctorMap.get(cleanRefDoctor);
 
         if (doctorInfo) {
           const presentProRaw = getField(doctorInfo, 'PRESENT PRO') || '';
+          const hospital = getField(doctorInfo, 'HOSPITAL NAME') || '';
+
           const presentPro = presentProRaw.trim();
 
           const proValue = presentPro || 'NA';
@@ -575,6 +591,7 @@ const doctorList = doctorSnapshot.docs
             INCENTIVE_GROUP: getField(doctorInfo, 'INCENTIVE GROUP') || null,
             INCENTIVE_CYCLE: getField(doctorInfo, 'INCENTIVE CYCLE') || null,
             PRESENT_PRO: presentPro || null,
+            Hospital: hospital,
             OLD_PRO: getField(doctorInfo, 'OLD PRO') || null,
             CONFIRMATION: getField(doctorInfo, 'CONFIRMATION') || null,
             UniqueId: getField(doctorInfo, 'UniqueId') || null,
@@ -609,6 +626,7 @@ const doctorList = doctorSnapshot.docs
       console.log(`🚫 Empty: ${emptyCount}`);
       console.log(`🤝 SELF: ${selfCount}`);
       console.log(`🚩 Flagged (zero values): ${flaggedCount}`);
+      console.log(`🚩 Flagged (unpaid): ${unpaidCount}`);
 
       console.log('============================');
     } catch (error) {
@@ -741,7 +759,7 @@ const discountList = discountSnapshot.docs
         if (foundItems.length === billableItemsArray.length) {
           // Fully matched
           const totalDiscountAmountInMatched = parseFloat(uploadData['Total Discount Amount']) || 0;
-          let sDisPayable = totalDiscountPrice - totalDiscountAmountInMatched;
+          let sDisPayable = Math.round(totalDiscountPrice - totalDiscountAmountInMatched);
 
             // 🔹 Force both values to 0 if sDisPayable is negative
   if (sDisPayable < 0) {
@@ -2086,6 +2104,7 @@ const renderTable = () => {
     { key: 'Patient Name', label: 'Patient Name' },
     { key: 'Referring Doctor', label: 'Referring Doctor' },
     { key: 'Doctor', label: 'Doctor' },
+    { key: 'Hospital', label: 'Hospital Name'},
     { key: 'PRO', label: 'PRO Name' },
     { key: 'Notes', label: 'Notes' },
     { key: 'RMP', label: 'RMP' },
@@ -2239,6 +2258,7 @@ const renderTable = () => {
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Doctor']}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Hospital']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
   {activeTab === 'self' ? (
     <select
@@ -2412,11 +2432,20 @@ const renderTable = () => {
                                 menuPortal: base => ({ ...base, zIndex: 9999 }),
                               }}
                               menuPortalTarget={document.body}
-                              
-                              options={assigningDoctors.map(doctor => ({
+                             
+                              /*options={assigningDoctors.map(doctor => ({
                                 label: doctor.name,
                                 value: doctor.assignId,
-                              }))}
+                              }))}*/
+
+                              options={[
+  ...assigningDoctors.map((doctor) => ({
+    label: doctor.name,
+    value: doctor.assignId,
+  })),
+  { label: "Other (enter manually)", value: "other" }, // extra option
+]}
+
 
                               value={
   !selectedAssigningDoctorMapping[doc.id] && doc.assigningDoctorId
@@ -2429,7 +2458,19 @@ const renderTable = () => {
         label: assigningDoctors.find(d => d.assignId === selectedAssigningDoctorMapping[doc.id])?.name || '',
         value: selectedAssigningDoctorMapping[doc.id],
       }
-    : null
+    : selectedAssigningDoctorMapping[doc.id] === "other" && (
+  <input
+    type="text"
+    className="mt-2 border rounded px-2 py-1 w-full"
+    placeholder="Enter doctor name"
+    onChange={(e) =>
+      setSelectedAssigningDoctorMapping((prev) => ({
+        ...prev,
+        [doc.id]: e.target.value,
+      }))
+    }
+  />
+)
 }
 
 
@@ -2443,7 +2484,7 @@ const renderTable = () => {
                           
                         )}
 
-                        <td className="px-4 py-3">
+                        <td className="sticky right-0 bg-white px-4 py-3 shadow-md z-10"/*"px-4 py-3"*/>
                           {activeTab === 'matched' ? (
                             <button
                               onClick={() => handleSaveSDis(doc)}
@@ -2605,7 +2646,7 @@ const renderTable = () => {
   </>
 )}
 
-                        <td className="px-4 py-3">
+                        <td className="sticky right-0 bg-white px-4 py-3 shadow-md z-10"/*"px-4 py-3"*/>
                           {(activeTab === 'empty' || activeTab === 'self') ? (
                             <button
                               onClick={() => {
@@ -2817,6 +2858,7 @@ const renderTable = () => {
     <div className="p-4">
       <div className="flex items-center justify-between mb-10">
   <h2 className="text-lg font-bold">Doctor Matching & Discount Processor</h2>
+  <p>Last Date of Upload: {excelDateToJSDate()}</p>
   <div className="flex items-center gap-4">
   <input
     type="date"
