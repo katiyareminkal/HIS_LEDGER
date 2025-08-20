@@ -376,7 +376,7 @@ const PendingApprovalPage = () => {
                   >
                     Approve
                   </button>
-                </td>
+                  </td>
               </tr>
             ))}
           </tbody>

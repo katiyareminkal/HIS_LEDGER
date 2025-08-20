@@ -319,7 +319,7 @@ const payableAmountTotal = payable.reduce((acc, curr) => acc + curr.payableAmoun
     setTotals({
   payableAsOnDate: Math.floor(payableAmountTotal),
   monthlyOutstanding: Math.floor(totalOutstanding),
-  paidForTheMonth: Math.floor(totalPaid),
+  paidForTheMonth: Math.floor(totalOutstanding)-Math.floor(totalPaidToDoctor),
   paidToDoctor: Math.floor(totalPaidToDoctor),
 });
 
@@ -514,9 +514,9 @@ const handleDownloadFullReport = () => {
     {/* Cards */}
     <section className="mb-10">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        <Card title="Collection from patient" value={totals.paidForTheMonth} onClick={() => setActiveCard("paid")} />
+        <Card title="Balance" value={totals.paidForTheMonth} onClick={() => setActiveCard("paid")} />
         <Card title="Paid to the Doctors" value={totals.paidToDoctor} onClick={() => setActiveCard("paidToDoctor")} />
-        <Card title="Monthly Outstanding of Patient" value={totals.monthlyOutstanding} onClick={() => setActiveCard("outstanding")} />
+        <Card title="Monthly Outstanding of Doctor" value={totals.monthlyOutstanding} onClick={() => setActiveCard("outstanding")} />
         <Card title="Payable as on Date" value={totals.payableAsOnDate} onClick={() => setActiveCard("payable")} />
       </div>
     </section>

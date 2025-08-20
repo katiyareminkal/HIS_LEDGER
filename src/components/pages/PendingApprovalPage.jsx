@@ -272,6 +272,128 @@ const PendingApprovalPage = () => {
     }
   };
 
+  const handleReject = async (collectionName, docId) => {
+  try {
+    console.log('handleReject called:', { collectionName, docId, activeTab });
+
+    const isAdjustment = activeTab === 'adjustment';
+    const isPayment = activeTab === 'payment';
+    const isDoctor = activeTab === 'doctor';
+    const isDiscount = activeTab === 'discount';
+    const isPro = activeTab === 'pro';
+    const isRef = activeTab === 'ReferringDoctors';
+
+    const actualCollection = (isAdjustment || isPayment || isRef) ? 'uploads' : collectionName;
+    const docRef = doc(db, actualCollection, docId);
+    const docSnap = await getDoc(docRef);
+
+    if (!docSnap.exists()) {
+      console.error('Document does not exist:', { collectionName, docId });
+      throw new Error('Document does not exist');
+    }
+
+    const docData = docSnap.data();
+    console.log('Document data (Reject):', docData);
+
+    const updateData = {};
+    const deleteFields = {};
+
+    if (isAdjustment) {
+      if (docData.approved === false) {
+        console.warn('Document already rejected:', docId);
+        alert('This adjustment is already rejected');
+        return;
+      }
+      updateData.approved = false;
+      updateData.rejected = true;
+      updateData.rejectionTimestamp = serverTimestamp();
+      updateData.rejectedbyname = currentUserInfo?.name || 'Unknown';
+      updateData.rejectedbyuid = currentUserInfo?.uid || 'Unknown';
+    }
+
+    if (isPayment) {
+      if (docData['paid approved'] === false && docData.rejected === true) {
+        console.warn('Payment already rejected:', docId);
+        alert('This payment is already rejected');
+        return;
+      }
+      updateData['paid approved'] = false;
+      updateData.rejected = true;
+      updateData['rejected at'] = serverTimestamp();
+      updateData.rejectedbyname = currentUserInfo?.name || 'Unknown';
+      updateData.rejectedbyuid = currentUserInfo?.uid || 'Unknown';
+    }
+
+    if (isRef) {
+      if (!docData['Referring Doctor_new']) {
+        console.warn('No Referring Doctor_new field to reject:', docId);
+        alert('No referring doctor update to reject');
+        return;
+      }
+      // Just discard the new suggestion
+      deleteFields['Referring Doctor_new'] = deleteField();
+      deleteFields.processedStatus = deleteField();
+      updateData.rejected = true;
+      updateData.rejectedAt = serverTimestamp();
+    }
+
+    if (isDoctor || isDiscount || isPro) {
+      let hasNewFields = false;
+      Object.entries(docData).forEach(([key]) => {
+        if (key.endsWith('_new')) {
+          hasNewFields = true;
+          deleteFields[key] = deleteField(); // remove the suggested new value
+        }
+      });
+      if (!hasNewFields) {
+        console.warn('No fields to reject:', docId);
+        alert('No fields to reject for this entry');
+        return;
+      }
+      updateData.rejected = true;
+      updateData.rejectedAt = serverTimestamp();
+    }
+
+    updateData.require_approval = false;
+
+    if (Object.keys(updateData).length === 0 && Object.keys(deleteFields).length === 0) {
+      console.warn('No fields to reject:', docId);
+      alert('Nothing to reject for this entry');
+      return;
+    }
+
+    console.log('Rejecting document with:', { updateData, deleteFields });
+    await updateDoc(docRef, {
+      ...updateData,
+      ...deleteFields,
+    });
+
+    console.log('Document rejected successfully:', docId);
+
+    // Remove from local state (same as approve)
+    if (isAdjustment) {
+      setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
+    } else if (isPayment) {
+      setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
+    } else if (isDoctor) {
+      setDoctorMappingData((prev) => prev.filter((item) => item.id !== docId));
+    } else if (isDiscount) {
+      setSpecialDiscountMaster((prev) => prev.filter((item) => item.id !== docId));
+    } else if (isPro) {
+      setProUpdateData((prev) => prev.filter((item) => item.id !== docId));
+    } else if (isRef) {
+      setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
+    }
+
+    setSelected((prev) => prev.filter((id) => id !== docId));
+    alert('❌ Rejected successfully');
+  } catch (err) {
+    console.error('Rejection failed:', err.message, err.code);
+    alert(`❌ Error rejecting record: ${err.message}`);
+  }
+};
+
+
   const handleApproveAll = async () => {
     const batch = writeBatch(db);
     let dataToApprove = [];
@@ -540,9 +662,13 @@ const PendingApprovalPage = () => {
       { label: 'Total Price', key: 'Total Price' },
       { label: 'Total Discount Amount', key: 'Total Discount Amount' },
       { label: 'Total Net Price', key: 'Total Net Price' },
+      { label: 'Procedure', key: 'Billable Items'},
       { label: 'S Discount Master', key: 'discountPrice' },
       { label: 'Payable Amount', key: 'sDisPayable' },
       { label: 'Adjustment', key: 'userSDis' },
+      { label: 'Adjustment Remark', key:'adjustmentRemarks'},
+      { label: 'Approval Remark', key:'approvalRemarks'},
+      
     ];
 
     const uniqueDates = getUniqueDates(data);
@@ -622,6 +748,12 @@ const PendingApprovalPage = () => {
                       onClick={() => handleApprove(collectionName, item.id)}
                     >
                       Approve
+                    </button>
+                    <button
+                      className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+                      onClick={() => handleReject(collectionName, item.id)}
+                    >
+                      Reject
                     </button>
                   </td>
                 </tr>

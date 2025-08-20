@@ -658,6 +658,7 @@ const getUniqueValues = (key) => {
 
   return (
     <div className="w-full px-6 py-6">
+      
       <h2 className="text-2xl font-semibold mb-6">Reference Tables</h2>
 
       {(userRole === 'Data Mapper' || userRole === 'Admin') && (
@@ -784,7 +785,7 @@ const getUniqueValues = (key) => {
 
   <div className="overflow-auto mt-4">
     <table className="min-w-full text-sm text-left border border-gray-300">
-      <thead>
+      <thead className="sticky top-0 bg-gray-300 z-20">
         <tr className="bg-gray-300">
           {columnKeys.map((key) => (
             <th key={key} className="relative px-4 py-2 border border-gray-300 whitespace-nowrap">
@@ -798,11 +799,11 @@ const getUniqueValues = (key) => {
 </div>
 
 
-  {/* Filter dropdown */}
+  {/*Filter dropdown*/}
   {filterDropdownOpen === key && (
   <div className="fixed inset-0 bg-black bg-opacity-40 z-40 flex items-center justify-center">
     <div className="relative bg-white border shadow-lg p-4 w-[320px] max-h-[80vh] overflow-y-auto rounded-xl z-50">
-      {/* Close Button */}
+      {/*Close Button*/}
       <button
         className="absolute top-2 right-2 text-gray-500 hover:text-red-600 text-2xl p-1"
         onClick={() => setFilterDropdownOpen(null)}
@@ -810,10 +811,10 @@ const getUniqueValues = (key) => {
         &times;
       </button>
 
-      {/* Header */}
+      {/*Header*/}
       <div className="font-semibold text-lg mb-2">Filter by {key}</div>
 
-      {/* Search Input */}
+      {/*Search Input*/}
       <input
         type="text"
         placeholder="Search..."
@@ -822,7 +823,7 @@ const getUniqueValues = (key) => {
         onChange={(e) => setSearchText(e.target.value)}
       />
 
-      {/* Select/Deselect All */}
+      {/*Select/Deselect All*/}
       <label className="block mb-2 text-sm font-medium">
         <input
           type="checkbox"
@@ -837,7 +838,7 @@ const getUniqueValues = (key) => {
         <span className="ml-2">Select / Deselect All</span>
       </label>
 
-      {/* Value List */}
+      {/*Value List*/}
       <div className="max-h-48 overflow-y-auto border p-2 rounded">
         {getUniqueValues(key)
           .filter((val) =>
@@ -863,7 +864,7 @@ const getUniqueValues = (key) => {
           ))}
       </div>
 
-      {/* Apply Button */}
+       {/*Apply Button*/}
       <button
         className="mt-4 bg-[#064d84] text-white px-4 py-1.5 rounded hover:bg-[#043c66] w-full text-sm"
         onClick={() => setFilterDropdownOpen(null)}
@@ -880,6 +881,8 @@ const getUniqueValues = (key) => {
           <th className="px-4 py-2 border border-gray-300">Actions</th>
         </tr>
       </thead>
+
+      
       <tbody>
  {filteredData.slice(0, visibleRows).map((row, rowIndex) => {
     const isEditing = editingRowId === row.id;
