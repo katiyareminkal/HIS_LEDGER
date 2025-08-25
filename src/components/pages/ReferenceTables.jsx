@@ -783,11 +783,11 @@ const getUniqueValues = (key) => {
   + Add New Row
 </button>
 
-  <div className="overflow-auto mt-4">
-    <table className="min-w-full text-sm text-left border border-gray-300">
-      <thead className="sticky top-0 bg-gray-300 z-20">
-        <tr className="bg-gray-300">
-          {columnKeys.map((key) => (
+  <div className="overflow-x-auto mt-4 overflow-y-auto max-h-64">
+ <table className="min-w-full text-sm text-left border border-gray-300 relative">
+  <thead className="sticky top-0 bg-gray-300 z-20">
+    <tr className="bg-gray-300">
+      {columnKeys.map((key) => (
             <th key={key} className="relative px-4 py-2 border border-gray-300 whitespace-nowrap">
   <div className="flex items-center justify-between w-full">
   <span>{key}</span>
@@ -878,7 +878,10 @@ const getUniqueValues = (key) => {
 </th>
 
           ))}
-          <th className="px-4 py-2 border border-gray-300">Actions</th>
+           {/* FIXED ACTION COLUMN */}
+      <th className="px-4 py-2 border border-gray-300 sticky right-0 bg-gray-300 z-30">
+        Actions
+      </th>
         </tr>
       </thead>
 
@@ -905,8 +908,9 @@ const getUniqueValues = (key) => {
             )}
           </td>
         ))}
-        <td className="px-2 py-1 border border-gray-300 text-center">
-  {row.id.startsWith('new_row_') ? (
+      {/* FIXED ACTION CELL */}
+<td className="px-2 py-1 border border-gray-300 text-center sticky right-0 bg-white z-30">
+  {row.id.startsWith("new_row_") ? (
     <button
       onClick={() => handleAddNewRow(row)}
       className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
@@ -914,15 +918,23 @@ const getUniqueValues = (key) => {
       Add
     </button>
   ) : isEditing ? (
-    <button
-      onClick={() => {
-        handleSaveChange(row);
-        setEditingRowId(null);
-      }}
-      className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded"
-    >
-      Save
-    </button>
+    <div className="flex items-center gap-2">
+      <button
+        onClick={() => {
+          handleSaveChange(row);
+          setEditingRowId(null);
+        }}
+        className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded"
+      >
+        Save
+      </button>
+      <button
+        onClick={() => setEditingRowId(null)}
+        className="bg-red-500 hover:bg-red-700 text-white px-3 py-1 rounded"
+      >
+        Cancel
+      </button>
+    </div>
   ) : (
     <button
       onClick={() => setEditingRowId(row.id)}
@@ -933,10 +945,12 @@ const getUniqueValues = (key) => {
   )}
 </td>
 
+
       </tr>
       
     );
   })}
+  
   {visibleRows < filteredData.length && (
     <tr>
       <td

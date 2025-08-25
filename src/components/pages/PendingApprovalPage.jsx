@@ -24,6 +24,7 @@ const PendingApprovalPage = () => {
   const [doctorMappingData, setDoctorMappingData] = useState([]);
   const [specialDiscountData, setSpecialDiscountData] = useState([]);
   const [proUpdateData, setProUpdateData] = useState([]);
+  const [remarks, setRemarks] = useState({}); // store remarks by row id
   const [referringDoctorUpdateData, setReferringDoctorUpdateData] = useState([]);
   const [currentUserInfo, setCurrentUserInfo] = useState({
     uid: '',
@@ -32,6 +33,13 @@ const PendingApprovalPage = () => {
   const [selected, setSelected] = useState([]);
   const [dateFilter, setDateFilter] = useState('');
 
+  const handleRemarkChange = (id, value) => {
+    setRemarks((prev) => ({
+      ...prev,
+      [id]: value,
+    }));
+  };
+  
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
@@ -183,9 +191,14 @@ const PendingApprovalPage = () => {
           return;
         }
         updateData.approved = true;
+        
         updateData.approvalTimestamp = serverTimestamp();
         updateData.approvedbyname = currentUserInfo?.name || 'Unknown';
         updateData.approvedbyuid = currentUserInfo?.uid || 'Unknown';
+         // ✅ Save remarks only for adjustment
+      if (remarks[docId]) {
+        updateData.approvalRemarks = remarks[docId];
+      }
       }
   
       if (isPayment) {
@@ -299,7 +312,7 @@ const PendingApprovalPage = () => {
     const deleteFields = {};
 
     if (isAdjustment) {
-      if (docData.approved === false) {
+      if (docData.rejected === true) {
         console.warn('Document already rejected:', docId);
         alert('This adjustment is already rejected');
         return;
@@ -371,7 +384,7 @@ const PendingApprovalPage = () => {
     console.log('Document rejected successfully:', docId);
 
     // Remove from local state (same as approve)
-    if (isAdjustment) {
+    {/*if (isAdjustment) {
       setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
     } else if (isPayment) {
       setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
@@ -385,7 +398,7 @@ const PendingApprovalPage = () => {
       setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
     }
 
-    setSelected((prev) => prev.filter((id) => id !== docId));
+    setSelected((prev) => prev.filter((id) => id !== docId));*/}
     alert('❌ Rejected successfully');
   } catch (err) {
     console.error('Rejection failed:', err.message, err.code);
@@ -428,6 +441,9 @@ const PendingApprovalPage = () => {
         updateData.approvedbyname = currentUserInfo?.name || '';
         updateData.approvedbyuid = currentUserInfo?.uid || '';
         updateData.require_approval = false;
+        if (remarks[docId]) {
+        updateData.approvalRemarks = remarks[docId];
+      }
       }
 
       if (activeTab === 'payment') {
@@ -539,6 +555,9 @@ const PendingApprovalPage = () => {
         updateData.approvedbyname = currentUserInfo?.name || '';
         updateData.approvedbyuid = currentUserInfo?.uid || '';
         updateData.require_approval = false;
+        if (remarks[docId]) {
+        updateData.approvalRemarks = remarks[docId];
+      }
       }
 
       if (activeTab === 'payment') {
@@ -666,8 +685,8 @@ const PendingApprovalPage = () => {
       { label: 'S Discount Master', key: 'discountPrice' },
       { label: 'Payable Amount', key: 'sDisPayable' },
       { label: 'Adjustment', key: 'userSDis' },
+      { label: 'isRejected', key:'rejected'},
       { label: 'Adjustment Remark', key:'adjustmentRemarks'},
-      { label: 'Approval Remark', key:'approvalRemarks'},
       
     ];
 
@@ -676,7 +695,11 @@ const PendingApprovalPage = () => {
     return (
       <div className="space-y-4">
         {(activeTab === 'adjustment' || activeTab === 'payment') && (
+          
+          
           <div className="flex items-center gap-2">
+
+            
             <select
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
@@ -691,6 +714,40 @@ const PendingApprovalPage = () => {
             </select>
           </div>
         )}
+
+        {/*<div className="bg-white shadow rounded-lg overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="min-w-full divide-y divide-gray-200 text-sm">
+          <thead className="bg-gray-300">
+            <tr>
+              <th className="px-4 py-2 border border-gray-300">ID</th>
+              <th className="px-4 py-2 border border-gray-300">Name</th>
+              <th className="px-4 py-2 border border-gray-300">
+                Approval/Rejection Remark
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.id} className="border-b">
+                <td className="px-4 py-2 border">{row.id}</td>
+                <td className="px-4 py-2 border">{row.name}</td>
+                <td className="px-4 py-2 border">
+                  <input
+                    type="text"
+                    value={remarks[row.id] || ""}
+                    onChange={(e) => handleRemarkChange(row.id, e.target.value)}
+                    placeholder="Enter remark"
+                    className="w-full border rounded px-2 py-1 text-sm"
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>*/}
+    
         <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
           <table className="min-w-full border-separate border-spacing-0">
             <thead className="bg-gray-200 sticky top-0 shadow-sm z-10">
@@ -715,7 +772,7 @@ const PendingApprovalPage = () => {
                     </div>
                   </th>
                 ))}
-                <th className="border-b border-gray-300 px-3 py-2 text-left font-semibold text-gray-700">Action</th>
+                <th className="border-b border-gray-300 px-20 py-2 text-left font-semibold text-gray-700">Approval/Rejection Remark</th>
               </tr>
             </thead>
             <tbody>
@@ -740,9 +797,21 @@ const PendingApprovalPage = () => {
                       >
                         {String(value)}
                       </td>
+                      
                     );
                   })}
-                  <td className="border-b border-gray-200 px-3 py-2">
+                 <td className="px-4 py-2 border">
+  <input
+    type="text"
+    value={remarks[item.id] ?? item.approvalRemarks ?? ""}
+    onChange={(e) => handleRemarkChange(item.id, e.target.value)}
+    placeholder="Enter remark"
+    className="w-full border rounded px-2 py-1 text-sm"
+  />
+</td>
+
+                  <td className="sticky right-0 bg-white border-l border-gray-300 z-20 px-3 py-2">
+                    <div className="flex items-center gap-2">
                     <button
                       className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
                       onClick={() => handleApprove(collectionName, item.id)}
@@ -755,6 +824,7 @@ const PendingApprovalPage = () => {
                     >
                       Reject
                     </button>
+                    </div>
                   </td>
                 </tr>
               ))}

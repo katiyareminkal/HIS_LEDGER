@@ -20,6 +20,7 @@ import { Download, Filter, X } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import Select from 'react-select';
 import ExcelJS from 'exceljs';
+import PendingApprovalPage from './PendingApprovalPage';
 
 const DoctorMatcher = () => {
   const [loading, setLoading] = useState(false);
@@ -1763,6 +1764,7 @@ const handleSaveSDis = async (doc) => {
     updatePayload = {
       ...updatePayload,
       userSDis,
+      rejected:false,
       sDisAdded: true,
       approved: false,
       sDisAddedAt: new Date().toISOString(),
@@ -2119,10 +2121,11 @@ const renderTable = () => {
     { key: 'sDisPayable', label: 'S. Dis Payable' },
     { key: 'userSDis', label: 'Adjustment' },
     { key: 'adjustmentRemarks', label: 'Adjustment Remarks' }, // Always present
+    { label: 'isRejected', key:'rejected'},
     { key: 'difference', label: 'New Payable' },
     { key: 'status', label: 'Status' },
     { key: 'Visit Date Time', label: 'Date' },
-    { key: 'docproductivity', label: 'Doctor Productivity' },
+    //{ key: 'docproductivity', label: 'Doctor Productivity' },
     { key: 'assignDoctor', label: 'Assigning Doctor' },
     { key: 'action', label: 'Action' },
   ];
@@ -2362,6 +2365,7 @@ const renderTable = () => {
                           disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
                           />
                          </td>
+                          <td className="px-4 py-3 text-sm font-semibold text-purple-700 border-r border-gray-100"> {doc.rejected ? "true" : ""}</td>
                         <td className="px-4 py-3 text-sm font-semibold text-purple-700 border-r border-gray-100">₹{Math.floor(difference)}</td>
                         <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
                           {status && (
@@ -2385,7 +2389,7 @@ const renderTable = () => {
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 border-r border-gray-100">
+                        {/*<td className="px-4 py-3 border-r border-gray-100">
   <input
     type="text"
     value={doctorProductivity[doc.id] ?? doc.docproductivity ?? ''}
@@ -2396,7 +2400,7 @@ const renderTable = () => {
     placeholder="Enter doctor productivity"
     //disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
   />
-</td>
+</td>*/}
 
                         {activeTab === 'matched' && (
                           <>
@@ -2535,6 +2539,7 @@ const renderTable = () => {
   )}
 </td>
                         <td className="px-4 py-3 text-sm text-gray-400 border-r border-gray-100">-</td>
+                        <td className="px-4 py-3 text-sm text-gray-400 border-r border-gray-100">-</td>
                         <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
                           {status !== '-' && (
                             <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${
@@ -2557,19 +2562,7 @@ const renderTable = () => {
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 border-r border-gray-100">
-  <input
-    type="text"
-    value={doctorProductivity[doc.id] ?? doc.docproductivity ?? ''}
-    onChange={(e) =>
-      setDoctorProductivity(prev => ({ ...prev, [doc.id]: e.target.value }))
-    }
-    className="text-sm w-40 border-2 border-gray-200 rounded-lg px-3 py-2 focus:border-blue-500 focus:outline-none"
-    placeholder="Enter doctor productivity"
-    disabled={currentUserInfo.uid === 'ujucVMyuGmNotHSUhXv1g8cnufz1'}
-  />
-</td>
-
+                        
 {(activeTab === 'empty' || activeTab === 'self') && (
   <>
     <td className="px-4 py-3 border-r border-gray-100 relative z-50">
@@ -2822,12 +2815,14 @@ const renderTable = () => {
                                   </button>
                                 )}
                               </div>
+                              
                             </div>
                           </td>
                         )}
                       </>
                     )}
                   </tr>
+                  
                 );
               })
             )}
