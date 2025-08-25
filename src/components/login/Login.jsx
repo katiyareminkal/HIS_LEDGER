@@ -77,7 +77,7 @@ export const LoginPage = () => {
   {/* Tagline */}
   <div className="text-center">
     <div className="text-white text-3xl font-semibold mb-4">
-      Make your compliances fantastic!
+      Referral Program
     </div>
     <TextCarousel />
   </div>

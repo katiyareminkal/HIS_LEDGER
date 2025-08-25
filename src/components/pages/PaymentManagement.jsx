@@ -629,7 +629,7 @@ const PaymentManagement = () => {
 
   const filtered = useMemo(() => filterData(), [data, selectedPro, startDate, endDate, filters]);
 
-  const totalPayable = data
+  {/*const totalPayable = data
   .map(doc => {
     const sDisPayable = Number(doc.sDisPayable || 0);
     const userSDis = Number(doc.userSDis || 0);
@@ -644,30 +644,56 @@ const PaymentManagement = () => {
     return Math.floor(difference); // Match UI rounding
   })
   .filter(amount => amount >= 0)
-  .reduce((acc, curr) => acc + curr, 0);
+  .reduce((acc, curr) => acc + curr, 0);*/}
 
-const proTotalPayable = selectedPro
-  ? data
-      .filter(doc => doc.PRO === selectedPro || (rowPros[doc.id] && rowPros[doc.id] === selectedPro))
-      .map(doc => {
-        const sDisPayable = Number(doc.sDisPayable || 0);
-        const userSDis = Number(doc.userSDis || 0);
-        const paidAmount = Number(doc.paidAmount || 0);
+  const totalPayable = useMemo(() => {
+  return filtered
+    .map(doc => {
+      const sDisPayable = Number(doc.sDisPayable || 0);
+      const userSDis = Number(doc.userSDis || 0);
+      const paidAmount = Number(doc.paidAmount || 0);
 
-        let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
+      let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
 
-        if (doc['paid approved'] === true) {
-          difference -= paidAmount;
-        }
+      if (doc['paid approved'] === true) {
+        difference -= paidAmount;
+      }
 
-        return Math.floor(difference); // Match UI rounding
-      })
-      .filter(amount => amount >= 0)
-      .reduce((acc, curr) => acc + curr, 0)
-  : 0;
+      return Math.floor(difference); // Match UI rounding
+    })
+    .filter(amount => amount >= 0)
+    .reduce((acc, curr) => acc + curr, 0);
+}, [filtered]);
 
-const doctorPayableSum = filters['Doctor']?.length > 0
-  ? filtered
+const proTotalPayable = useMemo(() => {
+  if (!selectedPro) return 0;
+
+  return filtered
+    .filter(
+      doc =>
+        doc.PRO === selectedPro ||
+        (rowPros[doc.id] && rowPros[doc.id] === selectedPro)
+    )
+    .map(doc => {
+      const sDisPayable = Number(doc.sDisPayable || 0);
+      const userSDis = Number(doc.userSDis || 0);
+      const paidAmount = Number(doc.paidAmount || 0);
+
+      let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
+
+      if (doc['paid approved'] === true) {
+        difference -= paidAmount;
+      }
+
+      return Math.floor(difference);
+    })
+    .filter(amount => amount >= 0)
+    .reduce((acc, curr) => acc + curr, 0);
+}, [filtered, selectedPro, rowPros]);
+
+const doctorPayableSum = useMemo(() => {
+  if (filters['Doctor']?.length > 0) {
+    return filtered
       .filter(doc => filters['Doctor'].includes(doc['Doctor']))
       .map(doc => {
         const sDisPayable = Number(doc.sDisPayable || 0);
@@ -680,11 +706,14 @@ const doctorPayableSum = filters['Doctor']?.length > 0
           difference -= paidAmount;
         }
 
-        return Math.floor(difference); // Match UI rounding
+        return Math.floor(difference);
       })
       .filter(amount => amount >= 0)
-      .reduce((acc, curr) => acc + curr, 0)
-  : proTotalPayable;
+      .reduce((acc, curr) => acc + curr, 0);
+  }
+
+  return proTotalPayable;
+}, [filtered, filters, proTotalPayable]);
 
 
   const renderTable = () => {
