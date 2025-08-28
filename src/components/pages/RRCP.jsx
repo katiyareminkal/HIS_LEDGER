@@ -40,6 +40,8 @@ const DoctorMatcher = () => {
   // For SELF referring doctors
   const [selfData, setSelfData] = useState([]);
   const [selfCount, setSelfCount] = useState(0);
+  const [rmpData, setRmpData] = useState([]);
+  const [rmpCount, setRmpCount] = useState(0);
 
   // For Empty Referring Doctor
   const [emptyData, setEmptyData] = useState([]);
@@ -244,6 +246,7 @@ useEffect(() => {
         const matchedRecords = allData.filter(doc => doc.processedStatus === 'matched');
         const unmatchedDoctorRecords = allData.filter(doc => doc.processedStatus === 'unmatchedDoctor');
         const selfRecords = allData.filter(doc => doc.processedStatus === 'self');
+        const rmpRecords = allData.filter(doc => doc.processedStatus === 'rmp');
         const emptyRecords = allData.filter(doc => doc.processedStatus === 'empty');
         const flaggedRecords = allData.filter(doc => doc.processedStatus === 'flagged');
         const unmatchedProRecords = allData.filter(
@@ -327,7 +330,9 @@ useEffect(() => {
         setDoctorUnmatchedData(unmatchedDoctorRecords);
         setUnmatchedDoctorCount(unmatchedDoctorRecords.length);
         setSelfData(selfRecords);
+        setRmpData(rmpRecords);
         setSelfCount(selfRecords.length);
+        setRmpCount(rmpRecords.length);
         setEmptyData(emptyRecords);
         setEmptyCount(emptyRecords.length);
         setUnmatchedProData(unmatchedProRecords);
@@ -363,6 +368,8 @@ setFlaggedCount(flaggedRecords.length);
             case 'self':
               dataSource = selfRecords;
               break;
+              case 'rmp':
+              dataSource = rmpRecords;
               case 'unmatchedPro':               // <=== ADD THIS CASE
               dataSource = unmatchedProData;
               break;
@@ -488,6 +495,7 @@ const doctorList = doctorSnapshot.docs
       let notMatchedCount = 0;
       let emptyCount = 0;
       let selfCount = 0;
+      let rmpCount=0;
       let flaggedCount = 0;
 
       console.log('--- Processing uploads (excluding already processed) ---');
@@ -626,6 +634,7 @@ const doctorList = doctorSnapshot.docs
       console.log(`❌ Not Matched: ${notMatchedCount}`);
       console.log(`🚫 Empty: ${emptyCount}`);
       console.log(`🤝 SELF: ${selfCount}`);
+      console.log(`🤝 RMP: ${rmpCount}`);
       console.log(`🚩 Flagged (zero values): ${flaggedCount}`);
       console.log(`🚩 Flagged (unpaid): ${unpaidCount}`);
 
@@ -920,9 +929,10 @@ useEffect(() => {
   setPartialCount(getFilteredDataForTab('unmatched').length);
   setUnmatchedDoctorCount(getFilteredDataForTab('unmatchedDoctor').length);
   setSelfCount(getFilteredDataForTab('self').length);
+  setRmpCount(getFilteredDataForTab('rmp').length);
   setEmptyCount(getFilteredDataForTab('empty').length);
   setFlaggedCount(getFilteredDataForTab('flagged').length);
-}, [startDate, endDate, filters, matchedData, unmatchedDoctorData, selfData, emptyData, flaggedData,unmatchedProData]);
+}, [startDate, endDate, filters, matchedData, unmatchedDoctorData, selfData, rmpData, emptyData, flaggedData,unmatchedProData]);
 
  
 
@@ -960,6 +970,9 @@ useEffect(() => {
         case 'self':
           dataSource = selfData;
           break;
+        case 'rmp':
+          dataSource = rmpData;
+          break;
         case 'empty':
           dataSource = emptyData;
           break;
@@ -992,6 +1005,7 @@ useEffect(() => {
     matchedData,
     unmatchedDoctorData,
     selfData,
+    rmpData,
     emptyData,
     doctorConfirmationPendingData // Add this for reactivity
   ]);
@@ -1044,6 +1058,9 @@ useEffect(() => {
     data = unmatchedProData;
   } else if (activeTab === 'self') {
       data = selfData;
+    } 
+    else if (activeTab === 'rmp') {
+      data = rmpData;
     } 
    else if (activeTab === 'unmatchedPro') {     // <== ADD THIS BLOCK
     data = unmatchedProData;
@@ -1513,6 +1530,9 @@ const handleSubmitNewDoctor = async () => {
         <button onClick={() => setActiveTab('self')} className={getTabClass('self')}>
           SELF ({selfCount})
         </button>
+        <button onClick={() => setActiveTab('rmp')} className={getTabClass('rmp')}>
+          RMP ({rmpCount})
+        </button>
         <button onClick={() => setActiveTab('empty')} className={getTabClass('empty')}>
           Empty Referring Doctor ({emptyCount})
         </button>
@@ -1604,7 +1624,7 @@ const handleSubmitNewDoctor = async () => {
   
     const nextId = await getNextRmpId();
     await setDoc(doc(db, 'RMP', nextId), {
-      RMP: newRMP,
+      name: newRMP,
       savedAt: new Date().toISOString(),
     });
     setRmpNames((prev) => [...prev, newRMP].sort());
@@ -1858,6 +1878,9 @@ const getFilteredDataForTab = (tabName) => {
     data = unmatchedDoctorData;
   } else if (tabName === 'self') {
     data = selfData;
+  }
+    else if (tabName === 'rmp') {
+    data = rmpData;
   } else if (tabName === 'empty') {
     data = emptyData;
   } else if (tabName === 'delayCashier') {
@@ -1964,7 +1987,8 @@ const handleDownloadExcel = async () => {
     'delayProToDoctor',
     'flagged',
     'empty',
-    'self'
+    'self',
+    'rmp',
   ];
 
   for (const tabName of tabNames) {
@@ -2121,7 +2145,7 @@ const renderTable = () => {
     { key: 'sDisPayable', label: 'S. Dis Payable' },
     { key: 'userSDis', label: 'Adjustment' },
     { key: 'adjustmentRemarks', label: 'Adjustment Remarks' }, // Always present
-    { label: 'isRejected', key:'rejected'},
+    { label: 'Approval Status', key:'rejected'},
     { key: 'difference', label: 'New Payable' },
     { key: 'status', label: 'Status' },
     { key: 'Visit Date Time', label: 'Date' },

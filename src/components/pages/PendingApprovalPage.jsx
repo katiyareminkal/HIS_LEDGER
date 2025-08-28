@@ -14,6 +14,9 @@ import {
 import { auth, db } from '../../Firebase/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { Calendar1Icon } from 'lucide-react';
+import DatePicker from "react-datepicker";
+import "react-datepicker/dist/react-datepicker.css";
+import { parse, format } from "date-fns";
 
 const PendingApprovalPage = () => {
   const [activeTab, setActiveTab] = useState('adjustment');
@@ -32,6 +35,8 @@ const PendingApprovalPage = () => {
   });
   const [selected, setSelected] = useState([]);
   const [dateFilter, setDateFilter] = useState('');
+  const [dateRange, setDateRange] = useState([null, null]);
+  const [startDate, endDate] = dateRange;
 
   const handleRemarkChange = (id, value) => {
     setRemarks((prev) => ({
@@ -692,6 +697,10 @@ const PendingApprovalPage = () => {
 
     const uniqueDates = getUniqueDates(data);
 
+    const selectedDate = dateFilter
+    ? parse(dateFilter, "dd/MM/yyyy", new Date())
+    : null;
+
     return (
       <div className="space-y-4">
         {(activeTab === 'adjustment' || activeTab === 'payment') && (
@@ -712,6 +721,36 @@ const PendingApprovalPage = () => {
                 </option>
               ))}
             </select>
+
+            <DatePicker
+        selected={selectedDate}
+        onChange={(date) =>
+          setDateFilter(date ? format(date, "dd/MM/yyyy") : "")
+        }
+        dateFormat="dd/MM/yyyy"
+        placeholderText="Pick a date"
+        className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+      />
+
+      {/*<DatePicker
+      selectsRange={true}
+      startDate={startDate}
+      endDate={endDate}
+      onChange={(update) => {
+        setDateRange(update);
+        if (update[0] && update[1]) {
+          console.log(
+            "Selected range:",
+            format(update[0], "dd/MM/yyyy"),
+            " - ",
+            format(update[1], "dd/MM/yyyy")
+          );
+        }
+      }}
+      dateFormat="dd/MM/yyyy"
+      placeholderText="Pick a date range"
+      className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+    />*/}
           </div>
         )}
 

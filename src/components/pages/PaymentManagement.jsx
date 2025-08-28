@@ -1125,6 +1125,15 @@ const doctorPayableSum = useMemo(() => {
           >
             Apply PRO & Allocate
           </button>
+          <button
+                     
+                      className="inline-flex items-center px-6 py-3 border border-transparent text-sm font-medium rounded-md text-white bg-gray-700 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 shadow-sm transition-colors duration-200"
+                    >
+                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+                      </svg>
+                      Filtered Rows: ({filtered.length})
+                    </button>
         </div>
 
         {/* Right: Total Payable + Save Button */}
@@ -1153,7 +1162,7 @@ const doctorPayableSum = useMemo(() => {
         {visibleRows < filtered.length && (
                 <tr>
                   <td colSpan={selectedPro ? 20 : 19} className="px-6 py-6 text-center border-t border-gray-200 bg-gray-50">
-                    <button
+                    {/*<button
                      
                       className="inline-flex items-center px-6 py-3 border border-transparent text-sm font-medium rounded-md text-white bg-gray-700 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 shadow-sm transition-colors duration-200"
                     >
@@ -1161,7 +1170,7 @@ const doctorPayableSum = useMemo(() => {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
                       </svg>
                       Filtered Rows: ({filtered.length})
-                    </button>
+                    </button>*/}
                   </td>
                 </tr>
               )}

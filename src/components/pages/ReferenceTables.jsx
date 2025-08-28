@@ -90,7 +90,12 @@ const fixedDoctorColumns = [
   'TARGET INVESTIGATION ',
 ];
 
-
+{/*const fixedRmpColumns = [
+  'LOCATION',
+  'DR.NAME  ',
+  'OLD PRO',
+  'PRESENT PRO ',
+];*/}
 
 useEffect(() => {
   if (editableData?.length > 0) {
@@ -518,6 +523,7 @@ useEffect(() => {
       specialDiscount: 'specialDiscountMaster',
       doctorMaster: 'DoctorMaster',
       pro: 'PRO',
+      rmp: 'RMP',
     };
     const collectionName = collectionMap[activeTab];
 
@@ -526,6 +532,7 @@ useEffect(() => {
     try {
       const snapshot = await getDocs(collection(db, collectionName));
       const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      console.log(data);
       setEditableData(data);
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -554,6 +561,7 @@ const handleSaveChange = async (row) => {
     specialDiscount: 'specialDiscountMaster',
     doctorMaster: 'DoctorMaster',
     pro: 'PRO',
+    rmp: 'RMP',
   };
 
   const collectionName = collectionMap[activeTab];
@@ -593,6 +601,7 @@ const handleAddNewRow = async (row) => {
     specialDiscount: 'specialDiscountMaster',
     doctorMaster: 'DoctorMaster',
     pro: 'PRO',
+    rmp: 'RMP',
   };
 
   const collectionName = collectionMap[activeTab];
@@ -758,6 +767,19 @@ const getUniqueValues = (key) => {
     }`}
   >
     PRO
+  </button>
+  <button
+    onClick={() => {
+      setEditingRowId(null);
+      setEditableData([]);
+      setActiveTab('rmp');
+    }}
+    className={`px-4 py-2 font-semibold ${activeTab === 'rmp'
+      ? 'border-b-4 border-black text-black'
+      : 'text-gray-500 hover:text-black'
+    }`}
+  >
+    RMP
   </button>
   </div>
 )}
