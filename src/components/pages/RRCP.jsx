@@ -135,6 +135,58 @@ useEffect(() => {
   fetchRMPs();
 }, []);
 
+/* useEffect(() => {
+  const updateRMPCollection = async () => {
+    try {
+      // Get existing RMP docs
+      const rmpSnapshot = await getDocs(collection(db, 'RMP'));
+      const existingCount = rmpSnapshot.size;
+
+      // Fetch data from uploads collection
+      const uploadsSnapshot = await getDocs(collection(db, 'uploads'));
+
+      let counter = existingCount; // start from how many already exist
+
+      const updatePromises = uploadsSnapshot.docs.map(async (docSnap) => {
+        const data = docSnap.data();
+        const rmpName = data.RMP?.trim();
+
+        // Skip invalid values
+        if (!rmpName || rmpName === 'SELF') return;
+
+        // Check if RMP already exists
+        const alreadyExists = rmpSnapshot.docs.some(
+          (r) => r.data().name?.trim() === rmpName
+        );
+        if (alreadyExists) return;
+
+        // Generate new sequential ID (RMP001, RMP002, etc.)
+        counter++;
+        const formattedId = `RMP${String(counter).padStart(3, '0')}`;
+
+        const rmpData = {
+          name: rmpName,
+          id: formattedId,
+          savedAt: data.savedAt || new Date().toISOString(),
+          Location: '',
+          PRO: '',
+        };
+
+        // Save in RMP collection with fixed ID
+        await setDoc(doc(db, 'RMP', formattedId), rmpData);
+      });
+
+      await Promise.all(updatePromises);
+
+      console.log('RMP collection updated successfully');
+    } catch (error) {
+      console.error('Error updating RMP collection:', error);
+    }
+  };
+
+  updateRMPCollection();
+}, []); */
+
 
 
   async function seedAssigningDoctors() {
@@ -1624,6 +1676,9 @@ const handleSubmitNewDoctor = async () => {
   
     const nextId = await getNextRmpId();
     await setDoc(doc(db, 'RMP', nextId), {
+      id:nextId,
+      Location: '',
+      PRO: '',
       name: newRMP,
       savedAt: new Date().toISOString(),
     });
