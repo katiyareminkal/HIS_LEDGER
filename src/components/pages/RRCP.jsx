@@ -106,9 +106,31 @@ useEffect(() => {
 
   const [assigningDoctors, setAssigningDoctors] = useState([]);
   const [selectedAssigningDoctorMapping, setSelectedAssigningDoctorMapping] = useState({});
+  const [customDoctorMapping, setCustomDoctorMapping] = useState({});
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
   const [rmpNames, setRmpNames] = useState([]);
   const [doctorProductivity, setDoctorProductivity] = useState({});
+
+  const [selectedDoctor, setSelectedDoctor] = useState("");
+  const [customDoctor, setCustomDoctor] = useState("");
+
+  const options = [
+    ...assigningDoctors.map((doctor) => ({
+      label: doctor.name,
+      value: doctor.assignId,
+    })),
+    { label: "Other (enter manually)", value: "other" },
+  ];
+
+  {/*const handleSave = () => {
+    if (selectedDoctor === "other" && customDoctor.trim()) {
+      onSave({ label: customDoctor, value: customDoctor }); 
+    } else {
+      const chosen = options.find((o) => o.value === selectedDoctor);
+      onSave(chosen);
+    }
+  };*/} //no use
+
 
 useEffect(() => {
   const fetchRMPs = async () => {
@@ -2343,7 +2365,7 @@ const renderTable = () => {
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Doctor']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">{doc['Hospital']}</td>
                     <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
-  {activeTab === 'self' ? (
+  {activeTab === 'self' || activeTab === 'matched' ? (
     <select
       value={editedPRO[doc.id] ?? doc['PRO_new'] ?? doc['PRO'] ?? ''}
       onChange={(e) =>
@@ -2485,7 +2507,7 @@ const renderTable = () => {
                         {activeTab === 'matched' && (
                           <>
                           <td className="px-4 py-3 border-r border-gray-100 relative z-50">
-                            <Select
+                            {/*<Select
                               className="text-sm w-64"
                               classNamePrefix="react-select"
                               styles={{
@@ -2517,10 +2539,7 @@ const renderTable = () => {
                               }}
                               menuPortalTarget={document.body}
                              
-                              /*options={assigningDoctors.map(doctor => ({
-                                label: doctor.name,
-                                value: doctor.assignId,
-                              }))}*/
+                              
 
                               options={[
   ...assigningDoctors.map((doctor) => ({
@@ -2529,6 +2548,7 @@ const renderTable = () => {
   })),
   { label: "Other (enter manually)", value: "other" }, // extra option
 ]}
+
 
 
                               value={
@@ -2562,7 +2582,90 @@ const renderTable = () => {
                               placeholder="Select Doctor"
                               isClearable
                               menuPosition="fixed"
-                            />
+                            />*/}
+                            <Select
+  className="text-sm w-64"
+  classNamePrefix="react-select"
+  styles={{
+    control: (base, state) => ({
+      ...base,
+      minHeight: "40px",
+      fontSize: "14px",
+      border: "2px solid #e5e7eb",
+      borderRadius: "8px",
+      boxShadow: state.isFocused
+        ? "0 0 0 3px rgba(59, 130, 246, 0.1)"
+        : "none",
+      "&:hover": {
+        borderColor: "#3b82f6",
+      },
+    }),
+    option: (base, state) => ({
+      ...base,
+      fontSize: "14px",
+      padding: "12px 16px",
+      backgroundColor: state.isSelected
+        ? "#3b82f6"
+        : state.isFocused
+        ? "#eff6ff"
+        : "white",
+      color: state.isSelected ? "white" : "#374151",
+    }),
+    menu: (base) => ({
+      ...base,
+      zIndex: 9999,
+      borderRadius: "8px",
+      boxShadow:
+        "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)",
+    }),
+    menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+  }}
+  menuPortalTarget={document.body}
+  options={[
+    ...assigningDoctors.map((doctor) => ({
+      label: doctor.name,
+      value: doctor.assignId,
+    })),
+    { label: "Other (enter manually)", value: "other" },
+  ]}
+  value={
+    selectedAssigningDoctorMapping[doc.id] &&
+    selectedAssigningDoctorMapping[doc.id] !== "other"
+      ? {
+          label:
+            assigningDoctors.find(
+              (d) => d.assignId === selectedAssigningDoctorMapping[doc.id]
+            )?.name || "",
+          value: selectedAssigningDoctorMapping[doc.id],
+        }
+      : selectedAssigningDoctorMapping[doc.id] === "other"
+      ? { label: "Other (enter manually)", value: "other" }
+      : null
+  }
+  onChange={(option) =>
+    handleAssigningDoctorChange(doc.id, option?.value || "")
+  }
+  placeholder="Select Doctor"
+  isClearable
+  menuPosition="fixed"
+/>
+
+{/* Render text input ONLY when "Other" is chosen */}
+{selectedAssigningDoctorMapping[doc.id] === "other" && (
+  <input
+    type="text"
+    className="mt-2 border rounded px-2 py-1 w-full"
+    placeholder="Enter doctor name"
+    value={customDoctorMapping?.[doc.id] || ""}
+    onChange={(e) =>
+      setCustomDoctorMapping((prev) => ({
+        ...prev,
+        [doc.id]: e.target.value,
+      }))
+    }
+  />
+)}
+
                           </td>
   </>
                           
@@ -2646,6 +2749,8 @@ const renderTable = () => {
 {(activeTab === 'empty' || activeTab === 'self') && (
   <>
     <td className="px-4 py-3 border-r border-gray-100 relative z-50">
+      
+
       <Select
         className="text-sm w-64"
         classNamePrefix="react-select"

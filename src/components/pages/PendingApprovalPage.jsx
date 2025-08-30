@@ -23,6 +23,7 @@ const PendingApprovalPage = () => {
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(true);
   const [adjustmentData, setAdjustmentData] = useState([]);
+  const [rejectedData, setRejectedData] = useState([]);
   const [paymentApprovalData, setPaymentApprovalData] = useState([]);
   const [doctorMappingData, setDoctorMappingData] = useState([]);
   const [specialDiscountData, setSpecialDiscountData] = useState([]);
@@ -77,7 +78,10 @@ const PendingApprovalPage = () => {
           query(collection(db, 'uploads'), where('processedStatus', '==', 'matched'))
         );
         const matched = matchedSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-        setAdjustmentData(matched.filter((item) => item.approved === false));
+        setAdjustmentData(
+  matched.filter((item) => item.approved === false && item.rejected !== true)
+);
+
         setPaymentApprovalData(matched.filter((item) => item['paid approved'] === false));
 
         const doctorSnap = await getDocs(
@@ -112,6 +116,69 @@ const PendingApprovalPage = () => {
 
     fetchData();
   }, []);
+
+useEffect(() => {
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+
+      // Fetch matched uploads
+      const matchedSnap = await getDocs(
+        query(collection(db, 'uploads'), where('processedStatus', '==', 'matched'))
+      );
+      const matched = matchedSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+
+      // Adjustment data
+      setAdjustmentData(
+        matched.filter((item) => item.approved === false && item.rejected !== true)
+      );
+
+      // Payment approval data
+      setPaymentApprovalData(matched.filter((item) => item['paid approved'] === false));
+
+      // 🔹 Rejected data
+      setRejectedData(
+        matched.filter((item) => item.rejected === true)
+      );
+
+      // Doctor master
+      const doctorSnap = await getDocs(
+        query(collection(db, 'DoctorMaster'), where('require_approval', '==', true))
+      );
+      setDoctorMappingData(doctorSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+
+      // Special discount
+      const discountSnap = await getDocs(
+        query(collection(db, 'specialDiscountMaster'), where('require_approval', '==', true))
+      );
+      setSpecialDiscountData(discountSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+
+      // PRO update
+      const proSnap = await getDocs(
+        query(collection(db, 'PRO'), where('require_approval', '==', true))
+      );
+      setProUpdateData(proSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+
+      // Referring doctor updates
+      const repoSnap = await getDocs(
+        query(
+          collection(db, 'uploads'),
+          where('processedStatus', '==', 'empty'),
+          where('require_approval', '==', true)
+        )
+      );
+      setReferringDoctorUpdateData(repoSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  fetchData();
+}, []);
+
 
   useEffect(() => {
     setSelected([]);
@@ -432,6 +499,8 @@ const PendingApprovalPage = () => {
       dataToApprove = proUpdateData;
     } else if (activeTab === 'ReferringDoctors') {
       dataToApprove = referringDoctorUpdateData;
+    } else if (activeTab === 'StatusRejected') {
+      dataToApprove = rejectedData;
     }
 
     const updatedIds = [];
@@ -508,6 +577,8 @@ const PendingApprovalPage = () => {
         setProUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       } else if (activeTab === 'ReferringDoctors') {
         setReferringDoctorUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
+      } else if (activeTab === 'StatusRejected') {
+        setRejectedData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       }
 
       setSelected([]);
@@ -543,6 +614,8 @@ const PendingApprovalPage = () => {
       dataToApprove = proUpdateData;
     } else if (activeTab === 'ReferringDoctors') {
       dataToApprove = referringDoctorUpdateData;
+    } else if (activeTab === 'StatusRejected') {
+      dataToApprove = rejectedData;
     }
 
     const updatedIds = [];
@@ -622,6 +695,8 @@ const PendingApprovalPage = () => {
         setProUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       } else if (activeTab === 'ReferringDoctors') {
         setReferringDoctorUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
+      } else if (activeTab === 'StatusRejected') {
+        setRejectedData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       }
 
       setSelected([]);
@@ -1049,6 +1124,11 @@ const PendingApprovalPage = () => {
               label="Referring Doctors Update"
               count={referringDoctorUpdateData?.length || 0}
             />
+            <TabButton
+              tab="StatusRejected"
+              label="Rejected"
+              count={rejectedData?.length || 0}
+            />
           </>
         )}
       </div>
@@ -1086,6 +1166,7 @@ const PendingApprovalPage = () => {
       {activeTab === 'discount' && renderTable(specialDiscountData, 'specialDiscountMaster')}
       {activeTab === 'pro' && renderTable(proUpdateData, 'PRO')}
       {activeTab === 'ReferringDoctors' && renderTable(referringDoctorUpdateData, 'uploads')}
+      {activeTab === 'StatusRejected' && renderTable(rejectedData, 'Uploads')}
     </div>
   );
 };

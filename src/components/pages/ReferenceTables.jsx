@@ -8,6 +8,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 const ReferenceTables = () => {
   const [file, setFile] = useState(null);
   const [proFile, setProFile] = useState(null);
+  const [rmpFile, setRmpFile] = useState(null);
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeTab, setActiveTab] = useState('specialDiscount');
   const [editableData, setEditableData] = useState([]);
@@ -156,6 +157,15 @@ useEffect(() => {
     const selectedFile = event.target.files[0];
     if (selectedFile) {
       setProFile(selectedFile);
+      setUploadStatus('');
+    }
+  };
+
+  
+  const handleRmpFileChange = (event) => {
+    const selectedFile = event.target.files[0];
+    if (selectedFile) {
+      setRmpFile(selectedFile);
       setUploadStatus('');
     }
   };
@@ -515,6 +525,113 @@ useEffect(() => {
     }
   };
 
+const handleRmpUpload = async () => { 
+  if (!rmpFile) {
+    setUploadStatus('Error: No RMP file selected');
+    return;
+  }
+
+  try {
+    setUploadStatus('Uploading RMP file...');
+
+    // Upload RMP file to Firebase Storage
+    const storageRef = ref(storage, 'master/rmp.xlsx');
+    const uploadTask = uploadBytesResumable(storageRef, rmpFile);
+
+    await new Promise((resolve, reject) => {
+      uploadTask.on('state_changed', null, (err) => reject(err), () => resolve());
+    });
+
+    // Read Excel file content
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      // First row = headers, rest = rows
+      const rmpData = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+      let batch = writeBatch(db);
+      let batchCount = 0;
+
+      for (let row of rmpData) {
+        const uniqueId = row.ID || row.id || row.Id;  // assumes first column is unique ID
+        if (!uniqueId) continue;
+
+        // Remove savedAt from Excel row if present
+        const { savedAt, SavedAt, SAVEDAT, ...cleanRow } = row;
+
+        const docRef = doc(db, 'RMP', uniqueId.toString().trim());
+        const existingSnap = await getDoc(docRef);
+
+        if (existingSnap.exists()) {
+          const existingData = existingSnap.data();
+          let updateData = {};
+          let hasChanges = false;
+
+          // Compare each field (excluding savedAt)
+          for (let key in cleanRow) {
+            if (existingData[key] !== cleanRow[key]) {
+              updateData[`${key}_new`] = cleanRow[key];
+              hasChanges = true;
+            }
+          }
+
+          if (hasChanges) {
+            updateData['require_approval'] = true;
+            batch.set(docRef, updateData, { merge: true });
+            batchCount++;
+          }
+        } else {
+          // New entry → save entire row (excluding Excel savedAt) + new savedAt
+          batch.set(docRef, {
+            ...cleanRow,
+            savedAt: new Date().toISOString(),
+            require_approval: true,
+          });
+          batchCount++;
+        }
+
+        // Commit in batches of 500
+        if (batchCount === 500) {
+          await batch.commit();
+          batch = writeBatch(db);
+          batchCount = 0;
+        }
+      }
+
+      if (batchCount > 0) await batch.commit();
+
+      setUploadStatus('RMP data uploaded successfully');
+    };
+
+    reader.readAsArrayBuffer(rmpFile);
+  } catch (err) {
+    console.error(err);
+    setUploadStatus('Error uploading RMP file');
+  }
+};
+
+
+
+
+  const handleRmpDownload = async () => {
+    try {
+      const fileRef = ref(storage, 'master/rmp.xlsx');
+      const url = await getDownloadURL(fileRef);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'rmp.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      alert('Failed to download PRO file: ' + err.message);
+    }
+  };
+
 
 
 useEffect(() => {
@@ -673,7 +790,7 @@ const getUniqueValues = (key) => {
       {(userRole === 'Data Mapper' || userRole === 'Admin') && (
   <div className="flex flex-wrap lg:flex-nowrap gap-6 mb-8">
     {/* Upload Master Data */}
-    <div className="bg-white rounded-xl shadow-md p-6 w-full lg:w-1/2">
+    <div className="bg-white rounded-xl shadow-md p-6 w-[250px] mx-auto">
       <h3 className="text-xl font-semibold mb-4">Upload Master Data</h3>
       <p className="text-sm text-gray-600 mb-4">
         {file ? file.name : 'No master file chosen'}
@@ -694,8 +811,8 @@ const getUniqueValues = (key) => {
       </div>
     </div>
 
-    {/* Upload PRO Data */}
-    <div className="bg-white rounded-xl shadow-md p-6 w-full lg:w-1/2">
+    {/* Upload RMP Data */}
+    <div className="bg-white rounded-xl shadow-md p-6 w-[250px] mx-auto">
       <h3 className="text-xl font-semibold mb-4">Upload PRO Data</h3>
       <p className="text-sm text-gray-600 mb-4">
         {proFile ? proFile.name : 'No PRO file chosen'}
@@ -712,6 +829,27 @@ const getUniqueValues = (key) => {
       <div className="mt-4">
         <button onClick={handleProDownload} className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full">
           Download PRO
+        </button>
+      </div>
+    </div>
+
+    <div className="bg-white rounded-xl shadow-md p-6 w-[250px] mx-auto">
+      <h3 className="text-xl font-semibold mb-4">Upload RMP Data</h3>
+      <p className="text-sm text-gray-600 mb-4">
+        {rmpFile ? rmpFile.name : 'No RMP file chosen'}
+      </p>
+      <div className="flex gap-2 mt-10">
+        <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
+          Choose File
+          <input type="file" onChange={handleRmpFileChange} accept=".xlsx,.xls" className="hidden" />
+        </label>
+        <button onClick={handleRmpUpload} className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]">
+          Upload RMP
+        </button>
+      </div>
+      <div className="mt-4">
+        <button onClick={handleRmpDownload} className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full">
+          Download RMP
         </button>
       </div>
     </div>
