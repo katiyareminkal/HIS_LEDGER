@@ -629,25 +629,10 @@ const PaymentManagement = () => {
 
   const filtered = useMemo(() => filterData(), [data, selectedPro, startDate, endDate, filters]);
 
-  {/*const totalPayable = data
-  .map(doc => {
-    const sDisPayable = Number(doc.sDisPayable || 0);
-    const userSDis = Number(doc.userSDis || 0);
-    const paidAmount = Number(doc.paidAmount || 0);
 
-    let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
-
-    if (doc['paid approved'] === true) {
-      difference -= paidAmount;
-    }
-
-    return Math.floor(difference); // Match UI rounding
-  })
-  .filter(amount => amount >= 0)
-  .reduce((acc, curr) => acc + curr, 0);*/}
-
-  const totalPayable = useMemo(() => {
+const totalPayable = useMemo(() => {
   return filtered
+    .filter(doc => !excludedRows[doc.id]) // ✅ skip excluded rows
     .map(doc => {
       const sDisPayable = Number(doc.sDisPayable || 0);
       const userSDis = Number(doc.userSDis || 0);
@@ -663,7 +648,8 @@ const PaymentManagement = () => {
     })
     .filter(amount => amount >= 0)
     .reduce((acc, curr) => acc + curr, 0);
-}, [filtered]);
+}, [filtered, excludedRows]); // ✅ added dependency
+
 
 const proTotalPayable = useMemo(() => {
   if (!selectedPro) return 0;
@@ -671,8 +657,10 @@ const proTotalPayable = useMemo(() => {
   return filtered
     .filter(
       doc =>
-        doc.PRO === selectedPro ||
-        (rowPros[doc.id] && rowPros[doc.id] === selectedPro)
+        !excludedRows[doc.id] && ( // ✅ skip excluded
+          doc.PRO === selectedPro ||
+          (rowPros[doc.id] && rowPros[doc.id] === selectedPro)
+        )
     )
     .map(doc => {
       const sDisPayable = Number(doc.sDisPayable || 0);
@@ -689,12 +677,17 @@ const proTotalPayable = useMemo(() => {
     })
     .filter(amount => amount >= 0)
     .reduce((acc, curr) => acc + curr, 0);
-}, [filtered, selectedPro, rowPros]);
+}, [filtered, selectedPro, rowPros, excludedRows]); // ✅ added excludedRows dep
+
 
 const doctorPayableSum = useMemo(() => {
   if (filters['Doctor']?.length > 0) {
     return filtered
-      .filter(doc => filters['Doctor'].includes(doc['Doctor']))
+      .filter(
+        doc =>
+          !excludedRows[doc.id] && // ✅ skip excluded
+          filters['Doctor'].includes(doc['Doctor'])
+      )
       .map(doc => {
         const sDisPayable = Number(doc.sDisPayable || 0);
         const userSDis = Number(doc.userSDis || 0);
@@ -713,7 +706,8 @@ const doctorPayableSum = useMemo(() => {
   }
 
   return proTotalPayable;
-}, [filtered, filters, proTotalPayable]);
+}, [filtered, filters, proTotalPayable, excludedRows]); // ✅ added excludedRows dep
+
 
 
   const renderTable = () => {

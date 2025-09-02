@@ -37,7 +37,9 @@ const PendingApprovalPage = () => {
   const [selected, setSelected] = useState([]);
   const [dateFilter, setDateFilter] = useState('');
   const [dateRange, setDateRange] = useState([null, null]);
-  const [startDate, endDate] = dateRange;
+  //const [startDate, endDate] = dateRange;
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
 
   const handleRemarkChange = (id, value) => {
     setRemarks((prev) => ({
@@ -209,6 +211,8 @@ useEffect(() => {
     }
     return 0;
   }, [activeTab, selected, adjustmentData, paymentApprovalData]);
+
+  
 
   const excelDateToString = (serial, dateOnly = false) => {
     const days = Math.floor(serial);
@@ -394,7 +398,11 @@ useEffect(() => {
       updateData.rejectionTimestamp = serverTimestamp();
       updateData.rejectedbyname = currentUserInfo?.name || 'Unknown';
       updateData.rejectedbyuid = currentUserInfo?.uid || 'Unknown';
+      if (remarks[docId]) {
+        updateData.rejectionRemarks = remarks[docId];
+      }
     }
+
 
     if (isPayment) {
       if (docData['paid approved'] === false && docData.rejected === true) {
@@ -499,9 +507,9 @@ useEffect(() => {
       dataToApprove = proUpdateData;
     } else if (activeTab === 'ReferringDoctors') {
       dataToApprove = referringDoctorUpdateData;
-    } else if (activeTab === 'StatusRejected') {
+    } /*else if (activeTab === 'StatusRejected') {
       dataToApprove = rejectedData;
-    }
+    }*/
 
     const updatedIds = [];
 
@@ -577,9 +585,9 @@ useEffect(() => {
         setProUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       } else if (activeTab === 'ReferringDoctors') {
         setReferringDoctorUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'StatusRejected') {
+      } /*else if (activeTab === 'StatusRejected') {
         setRejectedData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      }
+      }*/
 
       setSelected([]);
       alert(`✅ Approved ${updatedIds.length} entries`);
@@ -614,9 +622,9 @@ useEffect(() => {
       dataToApprove = proUpdateData;
     } else if (activeTab === 'ReferringDoctors') {
       dataToApprove = referringDoctorUpdateData;
-    } else if (activeTab === 'StatusRejected') {
+    } /*else if (activeTab === 'StatusRejected') {
       dataToApprove = rejectedData;
-    }
+    }*/
 
     const updatedIds = [];
 
@@ -659,6 +667,7 @@ useEffect(() => {
         updateData.require_approval = false;
       }
 
+
       if (activeTab === 'ReferringDoctors') {
         if (row['Referring Doctor_new']) {
           updateData['Referring Doctor'] = row['Referring Doctor_new'];
@@ -695,9 +704,9 @@ useEffect(() => {
         setProUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       } else if (activeTab === 'ReferringDoctors') {
         setReferringDoctorUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'StatusRejected') {
+      } /*else if (activeTab === 'StatusRejected') {
         setRejectedData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      }
+      }*/
 
       setSelected([]);
       alert(`✅ Approved ${updatedIds.length} selected entries`);
@@ -721,25 +730,121 @@ useEffect(() => {
     );
   };
 
-  const filteredAdjustmentData = useMemo(() => {
-    if (!dateFilter) return adjustmentData;
-    return adjustmentData.filter((item) => {
-      if (typeof item['Visit Date Time'] === 'number') {
-        return excelDateToString(item['Visit Date Time'], true) === dateFilter;
+const filteredAdjustmentData = useMemo(() => {
+  if (!adjustmentData) return [];
+
+  const excelDateToJSDate = (serial) => {
+    const utc_days = Math.floor(serial - 25569);
+    const utc_value = utc_days * 86400;
+    const date_info = new Date(utc_value * 1000);
+    const fractional_day = serial - Math.floor(serial);
+    const total_seconds = Math.round(fractional_day * 86400);
+    date_info.setSeconds(date_info.getSeconds() + total_seconds);
+    return date_info;
+  };
+
+  const normalizeDate = (value) => {
+    if (!value) return null;
+
+    // If it's a number, treat as Excel serial
+    if (typeof value === "number") {
+      return excelDateToJSDate(value);
+    }
+
+    // If it's already a Date
+    if (value instanceof Date) {
+      return value;
+    }
+
+    // If it's a string (try to parse)
+    const parsed = new Date(value);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  return adjustmentData
+    .filter((doc) => {
+      const visitDate = normalizeDate(doc["Visit Date Time"]);
+
+      if ((startDate || endDate) && visitDate) {
+        const visitDateStr = visitDate.toISOString().split("T")[0];
+        const start = startDate
+          ? new Date(startDate).toISOString().split("T")[0]
+          : null;
+        const end = endDate
+          ? new Date(endDate).toISOString().split("T")[0]
+          : null;
+
+        if (start && visitDateStr < start) return false;
+        if (end && visitDateStr > end) return false;
+      } else if ((startDate || endDate) && !visitDate) {
+        return false;
       }
+
       return true;
+    })
+    .sort((a, b) => {
+      const serialA = parseInt(a["#"], 10) || 0;
+      const serialB = parseInt(b["#"], 10) || 0;
+      return serialA - serialB;
     });
-  }, [adjustmentData, dateFilter]);
+}, [adjustmentData, startDate, endDate]);
+
 
   const filteredPaymentData = useMemo(() => {
-    if (!dateFilter) return paymentApprovalData;
-    return paymentApprovalData.filter((item) => {
-      if (typeof item['Visit Date Time'] === 'number') {
-        return excelDateToString(item['Visit Date Time'], true) === dateFilter;
+  if (!paymentApprovalData) return [];
+
+  const excelDateToJSDate = (serial) => {
+    const utc_days = Math.floor(serial - 25569);
+    const utc_value = utc_days * 86400;
+    const date_info = new Date(utc_value * 1000);
+    const fractional_day = serial - Math.floor(serial);
+    const total_seconds = Math.round(fractional_day * 86400);
+    date_info.setSeconds(date_info.getSeconds() + total_seconds);
+    return date_info;
+  };
+
+  const normalizeDate = (value) => {
+    if (!value) return null;
+
+    if (typeof value === "number") {
+      return excelDateToJSDate(value);
+    }
+
+    if (value instanceof Date) {
+      return value;
+    }
+
+    const parsed = new Date(value);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  return paymentApprovalData
+    .filter((item) => {
+      const visitDate = normalizeDate(item["Visit Date Time"]);
+
+      if ((startDate || endDate) && visitDate) {
+        const visitDateStr = visitDate.toISOString().split("T")[0];
+        const start = startDate
+          ? new Date(startDate).toISOString().split("T")[0]
+          : null;
+        const end = endDate
+          ? new Date(endDate).toISOString().split("T")[0]
+          : null;
+
+        if (start && visitDateStr < start) return false;
+        if (end && visitDateStr > end) return false;
+      } else if ((startDate || endDate) && !visitDate) {
+        return false;
       }
+
       return true;
+    })
+    .sort((a, b) => {
+      const serialA = parseInt(a["#"], 10) || 0;
+      const serialB = parseInt(b["#"], 10) || 0;
+      return serialA - serialB;
     });
-  }, [paymentApprovalData, dateFilter]);
+}, [paymentApprovalData, startDate, endDate]);
 
   const getUniqueDates = (data) => {
     const dates = new Set();
@@ -797,35 +902,26 @@ useEffect(() => {
               ))}
             </select>
 
-            <DatePicker
-        selected={selectedDate}
-        onChange={(date) =>
-          setDateFilter(date ? format(date, "dd/MM/yyyy") : "")
-        }
-        dateFormat="dd/MM/yyyy"
-        placeholderText="Pick a date"
-        className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
+            {/* Select Date */}
+        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            placeholder="Start Date"
+          />
+          <span className="text-gray-500 text-sm">to</span>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            placeholder="End Date"
+          />
+        </div>
 
-      {/*<DatePicker
-      selectsRange={true}
-      startDate={startDate}
-      endDate={endDate}
-      onChange={(update) => {
-        setDateRange(update);
-        if (update[0] && update[1]) {
-          console.log(
-            "Selected range:",
-            format(update[0], "dd/MM/yyyy"),
-            " - ",
-            format(update[1], "dd/MM/yyyy")
-          );
-        }
-      }}
-      dateFormat="dd/MM/yyyy"
-      placeholderText="Pick a date range"
-      className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-    />*/}
+      
           </div>
         )}
 
@@ -915,31 +1011,39 @@ useEffect(() => {
                     );
                   })}
                  <td className="px-4 py-2 border">
-  <input
-    type="text"
-    value={remarks[item.id] ?? item.approvalRemarks ?? ""}
-    onChange={(e) => handleRemarkChange(item.id, e.target.value)}
-    placeholder="Enter remark"
-    className="w-full border rounded px-2 py-1 text-sm"
-  />
+  {activeTab !== "StatusRejected" ? (
+    <input
+      type="text"
+      value={remarks[item.id] ?? item.approvalRemarks ?? ""}
+      onChange={(e) => handleRemarkChange(item.id, e.target.value)}
+      placeholder="Enter remark"
+      className="w-full border rounded px-2 py-1 text-sm"
+    />
+  ) : (
+    <span>{remarks[item.id] ?? item.rejectionRemarks ?? ""}</span>
+  )}
 </td>
 
+
                   <td className="sticky right-0 bg-white border-l border-gray-300 z-20 px-3 py-2">
-                    <div className="flex items-center gap-2">
-                    <button
-                      className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
-                      onClick={() => handleApprove(collectionName, item.id)}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
-                      onClick={() => handleReject(collectionName, item.id)}
-                    >
-                      Reject
-                    </button>
-                    </div>
-                  </td>
+  {activeTab !== "StatusRejected" && (
+    <div className="flex items-center gap-2">
+      <button
+        className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+        onClick={() => handleApprove(collectionName, item.id)}
+      >
+        Approve
+      </button>
+      <button
+        className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+        onClick={() => handleReject(collectionName, item.id)}
+      >
+        Reject
+      </button>
+    </div>
+  )}
+</td>
+
                 </tr>
               ))}
             </tbody>
@@ -995,13 +1099,31 @@ useEffect(() => {
               onChange={(e) => setDateFilter(e.target.value)}
               className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="">All Dates</option>
+              <option value="">All Payment Dates</option>
               {uniqueDates.map((date) => (
                 <option key={date} value={date}>
                   {date}
                 </option>
               ))}
             </select>
+             {/* Select Date */}
+        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            placeholder="Start Date"
+          />
+          <span className="text-gray-500 text-sm">to</span>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            placeholder="End Date"
+          />
+        </div>
           </div>
         )}
         <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
@@ -1058,6 +1180,9 @@ useEffect(() => {
                       </td>
                     );
                   })}
+              
+
+
                   <td className="border border-gray-200 px-4 py-2">
                     <button
                       className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
@@ -1166,7 +1291,7 @@ useEffect(() => {
       {activeTab === 'discount' && renderTable(specialDiscountData, 'specialDiscountMaster')}
       {activeTab === 'pro' && renderTable(proUpdateData, 'PRO')}
       {activeTab === 'ReferringDoctors' && renderTable(referringDoctorUpdateData, 'uploads')}
-      {activeTab === 'StatusRejected' && renderTable(rejectedData, 'Uploads')}
+      {activeTab === 'StatusRejected' && renderAdjustmentTable(rejectedData, )}
     </div>
   );
 };
