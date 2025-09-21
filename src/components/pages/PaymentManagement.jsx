@@ -629,84 +629,87 @@ const PaymentManagement = () => {
 
   const filtered = useMemo(() => filterData(), [data, selectedPro, startDate, endDate, filters]);
 
+// 1️⃣ Date-filtered data
+const dateFilteredData = useMemo(() => {
+  return data.filter(doc => {
+    const serial = doc['Visit Date Time'];
+    if ((startDate || endDate) && serial) {
+      const excelDateToJSDate = (serial) => {
+        const utc_days = Math.floor(serial - 25569);
+        const utc_value = utc_days * 86400;
+        const date_info = new Date(utc_value * 1000);
+        const fractional_day = serial - Math.floor(serial);
+        const total_seconds = Math.round(fractional_day * 86400);
+        date_info.setSeconds(date_info.getSeconds() + total_seconds);
+        return date_info;
+      };
 
-const totalPayable = useMemo(() => {
-  return filtered
-    .filter(doc => !excludedRows[doc.id]) // ✅ skip excluded rows
-    .map(doc => {
-      const sDisPayable = Number(doc.sDisPayable || 0);
-      const userSDis = Number(doc.userSDis || 0);
-      const paidAmount = Number(doc.paidAmount || 0);
+      const visitDate = excelDateToJSDate(serial);
+      const visitDateStr = visitDate.toISOString().split('T')[0];
 
-      let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
+      const start = startDate ? new Date(startDate).toISOString().split('T')[0] : null;
+      const end = endDate ? new Date(endDate).toISOString().split('T')[0] : null;
 
-      if (doc['paid approved'] === true) {
-        difference -= paidAmount;
-      }
+      if (start && visitDateStr < start) return false;
+      if (end && visitDateStr > end) return false;
+    } else if ((startDate || endDate) && !serial) {
+      return false;
+    }
 
-      return Math.floor(difference); // Match UI rounding
-    })
-    .filter(amount => amount >= 0)
-    .reduce((acc, curr) => acc + curr, 0);
-}, [filtered, excludedRows]); // ✅ added dependency
+    return true;
+  });
+}, [data, startDate, endDate]);
 
+// 2️⃣ PRO-filtered data based on dateFilteredData
+const proFilteredData = useMemo(() => {
+  if (!selectedPro) return [];
+  return dateFilteredData.filter(doc => 
+    doc.PRO === selectedPro || (rowPros[doc.id] && rowPros[doc.id] === selectedPro)
+  );
+}, [dateFilteredData, selectedPro, rowPros]);
 
-const proTotalPayable = useMemo(() => {
-  if (!selectedPro) return 0;
+// 3️⃣ Doctor-filtered data based on dateFilteredData
+const doctorFilteredData = useMemo(() => {
+  if (!filters['Doctor']?.length) return [];
+  return dateFilteredData.filter(doc => filters['Doctor'].includes(doc['Doctor']));
+}, [dateFilteredData, filters]);
 
-  return filtered
-    .filter(
-      doc =>
-        !excludedRows[doc.id] && ( // ✅ skip excluded
-          doc.PRO === selectedPro ||
-          (rowPros[doc.id] && rowPros[doc.id] === selectedPro)
-        )
-    )
-    .map(doc => {
-      const sDisPayable = Number(doc.sDisPayable || 0);
-      const userSDis = Number(doc.userSDis || 0);
-      const paidAmount = Number(doc.paidAmount || 0);
+  
 
-      let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
-
-      if (doc['paid approved'] === true) {
-        difference -= paidAmount;
-      }
-
-      return Math.floor(difference);
-    })
-    .filter(amount => amount >= 0)
-    .reduce((acc, curr) => acc + curr, 0);
-}, [filtered, selectedPro, rowPros, excludedRows]); // ✅ added excludedRows dep
-
-
-const doctorPayableSum = useMemo(() => {
-  if (filters['Doctor']?.length > 0) {
-    return filtered
-      .filter(
-        doc =>
-          !excludedRows[doc.id] && // ✅ skip excluded
-          filters['Doctor'].includes(doc['Doctor'])
-      )
-      .map(doc => {
-        const sDisPayable = Number(doc.sDisPayable || 0);
-        const userSDis = Number(doc.userSDis || 0);
-        const paidAmount = Number(doc.paidAmount || 0);
-
-        let difference = doc.approved ? userSDis + sDisPayable : sDisPayable;
-
-        if (doc['paid approved'] === true) {
-          difference -= paidAmount;
-        }
-
-        return Math.floor(difference);
-      })
-      .filter(amount => amount >= 0)
-      .reduce((acc, curr) => acc + curr, 0);
-  }
-
-  return proTotalPayable;
-}, [filtered, filters, proTotalPayable, excludedRows]); // ✅ added excludedRows dep
+  const totalPayable = useMemo(() => {
+    return dateFilteredData
+      .filter(doc => !excludedRows[doc.id])
+      .reduce((acc, doc) => {
+        let diff = doc.approved ? Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)
+                                : Number(doc.sDisPayable || 0);
+        if (doc['paid approved']) diff -= Number(doc.paidAmount || 0);
+        return acc + Math.floor(Math.max(diff, 0));
+      }, 0);
+  }, [dateFilteredData, excludedRows]);
+  
+  const proTotalPayable = useMemo(() => {
+    return proFilteredData
+      .filter(doc => !excludedRows[doc.id])
+      .reduce((acc, doc) => {
+        let diff = doc.approved ? Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)
+                                : Number(doc.sDisPayable || 0);
+        if (doc['paid approved']) diff -= Number(doc.paidAmount || 0);
+        return acc + Math.floor(Math.max(diff, 0));
+      }, 0);
+  }, [proFilteredData, excludedRows]);
+  
+  const doctorPayableSum = useMemo(() => {
+    if (!doctorFilteredData.length) return proTotalPayable; // fallback
+    return doctorFilteredData
+      .filter(doc => !excludedRows[doc.id])
+      .reduce((acc, doc) => {
+        let diff = doc.approved ? Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)
+                                : Number(doc.sDisPayable || 0);
+        if (doc['paid approved']) diff -= Number(doc.paidAmount || 0);
+        return acc + Math.floor(Math.max(diff, 0));
+      }, 0);
+  }, [doctorFilteredData, proTotalPayable, excludedRows]);
+  
 
 
 
@@ -732,6 +735,11 @@ const doctorPayableSum = useMemo(() => {
                 <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200">
                   <div className="flex items-center justify-between">
                     <span>Sr.No</span>
+                  </div>
+                </th>
+                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[100px]">
+                  <div className="flex items-center justify-between">
+                    <span>Date</span>
                   </div>
                 </th>
                 <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[100px]">
@@ -840,11 +848,6 @@ const doctorPayableSum = useMemo(() => {
                     <span>Balance Amount</span>
                   </div>
                 </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[100px]">
-                  <div className="flex items-center justify-between">
-                    <span>Date</span>
-                  </div>
-                </th>
                 <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[140px]">
                   PRO
                 </th>
@@ -906,6 +909,9 @@ const doctorPayableSum = useMemo(() => {
                         </td>
                       )}
                       <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">{doc['#']}</td>
+                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">
+                        <span className="text-xs bg-gray-100 px-2 py-1 rounded-md">{date}</span>
+                      </td>
                       <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 font-medium">{doc['Visit ID']}</td>
                       <td className={`px-4 py-3 text-sm border-r border-gray-200 font-medium transition-all duration-200 ${
                         hasActiveFilter('Patient Name') ? 'bg-blue-50 text-blue-900' : 'text-gray-900'
@@ -943,9 +949,6 @@ const doctorPayableSum = useMemo(() => {
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right font-medium">
                         ₹{Math.floor(difference - (doc['paid approved'] === true ? Number(doc.paidAmount || 0) : 0)).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">
-                        <span className="text-xs bg-gray-100 px-2 py-1 rounded-md">{date}</span>
                       </td>
                       <td className="px-4 py-3 border-r border-gray-200">
                         <div className="bg-gray-50 rounded-lg p-3 space-y-2">
