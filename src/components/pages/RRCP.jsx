@@ -1945,6 +1945,38 @@ const DoctorMatcher = () => {
     }
   };
 
+  const updateDoctorProNewByName = async (doctorName, proName) => {
+    try {
+      const targetName = cleanName(doctorName);
+  
+      // 🔍 Fetch all doctors (since Firestore can't do case-insensitive fuzzy queries easily)
+      const snapshot = await getDocs(collection(db, "DoctorMaster"));
+  
+      let found = false;
+  
+      for (const doctorDoc of snapshot.docs) {
+        const dbName = cleanName(doctorDoc.data()["DR.NAME"]);
+  
+        if (dbName === targetName) {
+          await updateDoc(doc(db, "DoctorMaster", doctorDoc.id), {
+            "PRESENT PRO_new": proName,
+            require_approval: true,
+          });
+  
+          console.log(`✅ Updated PRESENT PRO_new for doctor: ${doctorName} (${doctorDoc.id})`);
+          found = true;
+          break; // stop after first match
+        }
+      }
+  
+      if (!found) {
+        console.warn(`⚠️ No doctor found matching name: ${doctorName}`);
+      }
+    } catch (error) {
+      console.error("❌ Error updating doctor PRO:", error);
+    }
+  };
+
   //update below function for kashis
   const handleSaveSDis = async (doc) => {
     const isSpecialUser =
@@ -1956,8 +1988,8 @@ const DoctorMatcher = () => {
       assigningDoctors.find((d) => d.assignId === selectedAssigningDoctorId)
         ?.name || "";
     const productivityValue = doctorProductivity[doc.id]; // 🔹 Get productivity from state
-    console.log (JSON.stringify(doc,null,2))
-    console.log(selectedAssigningDoctorId,selectedAssigningDoctorName)
+    //console.log (JSON.stringify(doc,null,2))
+    //console.log(selectedAssigningDoctorId,selectedAssigningDoctorName)
 
     // 🔹 Special user logic
     if (isSpecialUser) {
@@ -2017,6 +2049,8 @@ const DoctorMatcher = () => {
     // Add PRO if selected
     if (proName) {
       console.log(proName)
+      // 🔥 Call update function
+      await updateDoctorProNewByName(doc.Doctor, proName);
       updatePayload.PRO = proName;
     }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from "react";
 import {
   getDocs,
   collection,
@@ -10,16 +10,16 @@ import {
   deleteField,
   serverTimestamp,
   writeBatch,
-} from 'firebase/firestore';
-import { auth, db } from '../../Firebase/firebase';
-import { onAuthStateChanged } from 'firebase/auth';
-import { Calendar1Icon } from 'lucide-react';
+} from "firebase/firestore";
+import { auth, db } from "../../Firebase/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { Calendar1Icon } from "lucide-react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { parse, format } from "date-fns";
 
 const PendingApprovalPage = () => {
-  const [activeTab, setActiveTab] = useState('adjustment');
+  const [activeTab, setActiveTab] = useState("adjustment");
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(true);
   const [adjustmentData, setAdjustmentData] = useState([]);
@@ -29,17 +29,19 @@ const PendingApprovalPage = () => {
   const [specialDiscountData, setSpecialDiscountData] = useState([]);
   const [proUpdateData, setProUpdateData] = useState([]);
   const [remarks, setRemarks] = useState({}); // store remarks by row id
-  const [referringDoctorUpdateData, setReferringDoctorUpdateData] = useState([]);
+  const [referringDoctorUpdateData, setReferringDoctorUpdateData] = useState(
+    []
+  );
   const [currentUserInfo, setCurrentUserInfo] = useState({
-    uid: '',
-    name: '',
+    uid: "",
+    name: "",
   });
   const [selected, setSelected] = useState([]);
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState("");
   const [dateRange, setDateRange] = useState([null, null]);
   //const [startDate, endDate] = dateRange;
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   const handleRemarkChange = (id, value) => {
     setRemarks((prev) => ({
@@ -47,23 +49,23 @@ const PendingApprovalPage = () => {
       [id]: value,
     }));
   };
-  
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         try {
-          const userRef = doc(db, 'users', user.uid);
+          const userRef = doc(db, "users", user.uid);
           const userSnap = await getDoc(userRef);
           if (userSnap.exists()) {
             const data = userSnap.data();
             setCurrentUserInfo({
               uid: user.uid,
-              name: data.name || 'User',
+              name: data.name || "User",
             });
-            setUserRole(data.role || '');
+            setUserRole(data.role || "");
           }
         } catch (error) {
-          console.error('Error fetching user:', error);
+          console.error("Error fetching user:", error);
         }
       }
     });
@@ -77,40 +79,64 @@ const PendingApprovalPage = () => {
         setLoading(true);
 
         const matchedSnap = await getDocs(
-          query(collection(db, 'uploads'), where('processedStatus', '==', 'matched'))
+          query(
+            collection(db, "uploads"),
+            where("processedStatus", "==", "matched")
+          )
         );
-        const matched = matchedSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        const matched = matchedSnap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
         setAdjustmentData(
-  matched.filter((item) => item.approved === false && item.rejected !== true)
-);
+          matched.filter(
+            (item) => item.approved === false && item.rejected !== true
+          )
+        );
 
-        setPaymentApprovalData(matched.filter((item) => item['paid approved'] === false));
+        setPaymentApprovalData(
+          matched.filter((item) => item["paid approved"] === false)
+        );
 
         const doctorSnap = await getDocs(
-          query(collection(db, 'DoctorMaster'), where('require_approval', '==', true))
+          query(
+            collection(db, "DoctorMaster"),
+            where("require_approval", "==", true)
+          )
         );
-        setDoctorMappingData(doctorSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        setDoctorMappingData(
+          doctorSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
 
         const discountSnap = await getDocs(
-          query(collection(db, 'specialDiscountMaster'), where('require_approval', '==', true))
+          query(
+            collection(db, "specialDiscountMaster"),
+            where("require_approval", "==", true)
+          )
         );
-        setSpecialDiscountData(discountSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        setSpecialDiscountData(
+          discountSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
 
         const proSnap = await getDocs(
-          query(collection(db, 'PRO'), where('require_approval', '==', true))
+          query(collection(db, "PRO"), where("require_approval", "==", true))
         );
-        setProUpdateData(proSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        setProUpdateData(
+          proSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
 
         const repoSnap = await getDocs(
           query(
-            collection(db, 'uploads'),
-            where('processedStatus', '==', 'empty'),
-            where('require_approval', '==', true)
+            collection(db, "uploads"),
+            where("processedStatus", "==", "empty"),
+            where("require_approval", "==", true)
           )
         );
-        setReferringDoctorUpdateData(repoSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        setReferringDoctorUpdateData(
+          repoSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
       } catch (error) {
-        console.error('Error fetching data:', error);
+        console.error("Error fetching data:", error);
       } finally {
         setLoading(false);
       }
@@ -119,72 +145,92 @@ const PendingApprovalPage = () => {
     fetchData();
   }, []);
 
-useEffect(() => {
-  const fetchData = async () => {
-    try {
-      setLoading(true);
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
 
-      // Fetch matched uploads
-      const matchedSnap = await getDocs(
-        query(collection(db, 'uploads'), where('processedStatus', '==', 'matched'))
-      );
-      const matched = matchedSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        // Fetch matched uploads
+        const matchedSnap = await getDocs(
+          query(
+            collection(db, "uploads"),
+            where("processedStatus", "==", "matched")
+          )
+        );
+        const matched = matchedSnap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
 
-      // Adjustment data
-      setAdjustmentData(
-        matched.filter((item) => item.approved === false && item.rejected !== true)
-      );
+        // Adjustment data
+        setAdjustmentData(
+          matched.filter(
+            (item) => item.approved === false && item.rejected !== true
+          )
+        );
 
-      // Payment approval data
-      setPaymentApprovalData(matched.filter((item) => item['paid approved'] === false));
+        // Payment approval data
+        setPaymentApprovalData(
+          matched.filter((item) => item["paid approved"] === false)
+        );
 
-      // 🔹 Rejected data
-      setRejectedData(
-        matched.filter((item) => item.rejected === true)
-      );
+        // 🔹 Rejected data
+        setRejectedData(matched.filter((item) => item.rejected === true));
 
-      // Doctor master
-      const doctorSnap = await getDocs(
-        query(collection(db, 'DoctorMaster'), where('require_approval', '==', true))
-      );
-      setDoctorMappingData(doctorSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        // Doctor master
+        const doctorSnap = await getDocs(
+          query(
+            collection(db, "DoctorMaster"),
+            where("require_approval", "==", true)
+          )
+        );
+        setDoctorMappingData(
+          doctorSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
 
-      // Special discount
-      const discountSnap = await getDocs(
-        query(collection(db, 'specialDiscountMaster'), where('require_approval', '==', true))
-      );
-      setSpecialDiscountData(discountSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        // Special discount
+        const discountSnap = await getDocs(
+          query(
+            collection(db, "specialDiscountMaster"),
+            where("require_approval", "==", true)
+          )
+        );
+        setSpecialDiscountData(
+          discountSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
 
-      // PRO update
-      const proSnap = await getDocs(
-        query(collection(db, 'PRO'), where('require_approval', '==', true))
-      );
-      setProUpdateData(proSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        // PRO update
+        const proSnap = await getDocs(
+          query(collection(db, "PRO"), where("require_approval", "==", true))
+        );
+        setProUpdateData(
+          proSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
 
-      // Referring doctor updates
-      const repoSnap = await getDocs(
-        query(
-          collection(db, 'uploads'),
-          where('processedStatus', '==', 'empty'),
-          where('require_approval', '==', true)
-        )
-      );
-      setReferringDoctorUpdateData(repoSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+        // Referring doctor updates
+        const repoSnap = await getDocs(
+          query(
+            collection(db, "uploads"),
+            where("processedStatus", "==", "empty"),
+            where("require_approval", "==", true)
+          )
+        );
+        setReferringDoctorUpdateData(
+          repoSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+        );
+      } catch (error) {
+        console.error("Error fetching data:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
 
-    } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  fetchData();
-}, []);
-
+    fetchData();
+  }, []);
 
   useEffect(() => {
     setSelected([]);
-    setDateFilter('');
+    setDateFilter("");
   }, [activeTab]);
 
   const totalAdjustmentAmount = adjustmentData.reduce(
@@ -198,12 +244,12 @@ useEffect(() => {
 
   const selectedSum = useMemo(() => {
     let data = [];
-    if (activeTab === 'adjustment') {
+    if (activeTab === "adjustment") {
       data = adjustmentData;
       return data
         .filter((item) => selected.includes(item.id))
         .reduce((sum, item) => sum + (Number(item.userSDis) || 0), 0);
-    } else if (activeTab === 'payment') {
+    } else if (activeTab === "payment") {
       data = paymentApprovalData;
       return data
         .filter((item) => selected.includes(item.id))
@@ -212,16 +258,16 @@ useEffect(() => {
     return 0;
   }, [activeTab, selected, adjustmentData, paymentApprovalData]);
 
-  
-
   const excelDateToString = (serial, dateOnly = false) => {
     const days = Math.floor(serial);
     const excelEpoch = new Date(1899, 11, 30);
-    const datePart = new Date(excelEpoch.getTime() + days * 24 * 60 * 60 * 1000);
-    const day = String(datePart.getDate()).padStart(2, '0');
-    const month = String(datePart.getMonth() + 1).padStart(2, '0');
+    const datePart = new Date(
+      excelEpoch.getTime() + days * 24 * 60 * 60 * 1000
+    );
+    const day = String(datePart.getDate()).padStart(2, "0");
+    const month = String(datePart.getMonth() + 1).padStart(2, "0");
     const year = datePart.getFullYear();
-    
+
     if (dateOnly) {
       return `${day}/${month}/${year}`;
     }
@@ -231,240 +277,265 @@ useEffect(() => {
     const hours = Math.floor(totalSeconds / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const displayHours = hours % 12 === 0 ? 12 : hours % 12;
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    return `${day}/${month}/${year}, ${String(displayHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
+    const ampm = hours >= 12 ? "PM" : "AM";
+    return `${day}/${month}/${year}, ${String(displayHours).padStart(
+      2,
+      "0"
+    )}:${String(minutes).padStart(2, "0")} ${ampm}`;
   };
 
   const handleApprove = async (collectionName, docId) => {
     try {
-      console.log('handleApprove called:', { collectionName, docId, activeTab });
-      const isAdjustment = activeTab === 'adjustment';
-      const isPayment = activeTab === 'payment';
-      const isDoctor = activeTab === 'doctor';
-      const isDiscount = activeTab === 'discount';
-      const isPro = activeTab === 'pro';
-      const isRef = activeTab === 'ReferringDoctors';
-  
-      const actualCollection = (isAdjustment || isPayment || isRef) ? 'uploads' : collectionName;
+      console.log("handleApprove called:", {
+        collectionName,
+        docId,
+        activeTab,
+      });
+      const isAdjustment = activeTab === "adjustment";
+      const isPayment = activeTab === "payment";
+      const isDoctor = activeTab === "doctor";
+      const isDiscount = activeTab === "discount";
+      const isPro = activeTab === "pro";
+      const isRef = activeTab === "ReferringDoctors";
+
+      const actualCollection =
+        isAdjustment || isPayment || isRef ? "uploads" : collectionName;
       const docRef = doc(db, actualCollection, docId);
       const docSnap = await getDoc(docRef);
-  
+
       if (!docSnap.exists()) {
-        console.error('Document does not exist:', { collectionName, docId });
-        throw new Error('Document does not exist');
+        console.error("Document does not exist:", { collectionName, docId });
+        throw new Error("Document does not exist");
       }
-  
+
       const docData = docSnap.data();
-      console.log('Document data:', docData);
-  
+      console.log("Document data:", docData);
+
       const updateData = {};
       const deleteFields = {};
-  
+
       if (isAdjustment) {
         if (docData.approved === true) {
-          console.warn('Document already approved:', docId);
-          alert('This adjustment is already approved');
+          console.warn("Document already approved:", docId);
+          alert("This adjustment is already approved");
           return;
         }
         updateData.approved = true;
-        
+
         updateData.approvalTimestamp = serverTimestamp();
-        updateData.approvedbyname = currentUserInfo?.name || 'Unknown';
-        updateData.approvedbyuid = currentUserInfo?.uid || 'Unknown';
-         // ✅ Save remarks only for adjustment
-      if (remarks[docId]) {
-        updateData.approvalRemarks = remarks[docId];
+        updateData.approvedbyname = currentUserInfo?.name || "Unknown";
+        updateData.approvedbyuid = currentUserInfo?.uid || "Unknown";
+        // ✅ Save remarks only for adjustment
+        if (remarks[docId]) {
+          updateData.approvalRemarks = remarks[docId];
+        }
       }
-      }
-  
+
       if (isPayment) {
-        if (docData['paid approved'] === true) {
-          console.warn('Document already paid approved:', docId);
-          alert('This payment is already approved');
+        if (docData["paid approved"] === true) {
+          console.warn("Document already paid approved:", docId);
+          alert("This payment is already approved");
           return;
         }
         if (docData.paidAmount <= 0) {
-          console.warn('Invalid paidAmount:', docData.paidAmount);
-          alert('No valid payment amount to approve');
+          console.warn("Invalid paidAmount:", docData.paidAmount);
+          alert("No valid payment amount to approve");
           return;
         }
-        updateData['paid approved'] = true;
-        updateData['paid approved at'] = serverTimestamp();
-        updateData.paidapprovedbyname = currentUserInfo?.name || 'Unknown';
-        updateData.paidapprovedbyuid = currentUserInfo?.uid || 'Unknown';
+        updateData["paid approved"] = true;
+        updateData["paid approved at"] = serverTimestamp();
+        updateData.paidapprovedbyname = currentUserInfo?.name || "Unknown";
+        updateData.paidapprovedbyuid = currentUserInfo?.uid || "Unknown";
       }
-  
+
       if (isRef) {
-        if (!docData['Referring Doctor_new']) {
-          console.warn('No Referring Doctor_new field:', docId);
-          alert('No referring doctor update to approve');
+        if (!docData["Referring Doctor_new"]) {
+          console.warn("No Referring Doctor_new field:", docId);
+          alert("No referring doctor update to approve");
           return;
         }
-        updateData['Referring Doctor'] = docData['Referring Doctor_new'];
-        updateData.referringDoctorNameAddedByName = docData.referringDoctorNameAddedByName || '';
-        updateData.referringDoctorNameAddedByUid = docData.referringDoctorNameAddedByUid || '';
-        deleteFields['Referring Doctor_new'] = deleteField();
+        updateData["Referring Doctor"] = docData["Referring Doctor_new"];
+        updateData.referringDoctorNameAddedByName =
+          docData.referringDoctorNameAddedByName || "";
+        updateData.referringDoctorNameAddedByUid =
+          docData.referringDoctorNameAddedByUid || "";
+        deleteFields["Referring Doctor_new"] = deleteField();
         deleteFields.processedStatus = deleteField();
       }
-  
+
       if (isDoctor || isDiscount || isPro) {
         let hasNewFields = false;
         Object.entries(docData).forEach(([key, value]) => {
-          if (key.endsWith('_new')) {
+          if (key.endsWith("_new")) {
             hasNewFields = true;
-            const originalField = key.replace('_new', '');
+            const originalField = key.replace("_new", "");
             updateData[originalField] = value;
             deleteFields[key] = deleteField();
           }
         });
         if (!hasNewFields) {
-          console.warn('No fields to update:', docId);
-          alert('No fields to approve for this entry');
+          console.warn("No fields to update:", docId);
+          alert("No fields to approve for this entry");
           return;
         }
       }
-  
+
       updateData.require_approval = false;
-  
-      if (Object.keys(updateData).length === 0 && Object.keys(deleteFields).length === 0) {
-        console.warn('No fields to update or delete:', docId);
-        alert('Nothing to approve for this entry');
+
+      if (
+        Object.keys(updateData).length === 0 &&
+        Object.keys(deleteFields).length === 0
+      ) {
+        console.warn("No fields to update or delete:", docId);
+        alert("Nothing to approve for this entry");
         return;
       }
-  
-      console.log('Updating document with:', { updateData, deleteFields });
+
+      console.log("Updating document with:", { updateData, deleteFields });
       await updateDoc(docRef, {
         ...updateData,
         ...deleteFields,
       });
-  
-      console.log('Document updated successfully:', docId);
+
+      console.log("Document updated successfully:", docId);
       if (isAdjustment) {
         setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
       } else if (isPayment) {
-        setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
+        setPaymentApprovalData((prev) =>
+          prev.filter((item) => item.id !== docId)
+        );
       } else if (isDoctor) {
-        setDoctorMappingData((prev) => prev.filter((item) => item.id !== docId));
+        setDoctorMappingData((prev) =>
+          prev.filter((item) => item.id !== docId)
+        );
       } else if (isDiscount) {
-        setSpecialDiscountMaster((prev) => prev.filter((item) => item.id !== docId));
+        setSpecialDiscountMaster((prev) =>
+          prev.filter((item) => item.id !== docId)
+        );
       } else if (isPro) {
         setProUpdateData((prev) => prev.filter((item) => item.id !== docId));
       } else if (isRef) {
-        setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
+        setReferringDoctorUpdateData((prev) =>
+          prev.filter((item) => item.id !== docId)
+        );
       }
-  
+
       setSelected((prev) => prev.filter((id) => id !== docId));
-      alert('✅ Approved successfully');
+      alert("✅ Approved successfully");
     } catch (err) {
-      console.error('Approval failed:', err.message, err.code);
+      console.error("Approval failed:", err.message, err.code);
       alert(`❌ Error approving record: ${err.message}`);
     }
   };
 
   const handleReject = async (collectionName, docId) => {
-  try {
-    console.log('handleReject called:', { collectionName, docId, activeTab });
+    try {
+      console.log("handleReject called:", { collectionName, docId, activeTab });
 
-    const isAdjustment = activeTab === 'adjustment';
-    const isPayment = activeTab === 'payment';
-    const isDoctor = activeTab === 'doctor';
-    const isDiscount = activeTab === 'discount';
-    const isPro = activeTab === 'pro';
-    const isRef = activeTab === 'ReferringDoctors';
+      const isAdjustment = activeTab === "adjustment";
+      const isPayment = activeTab === "payment";
+      const isDoctor = activeTab === "doctor";
+      const isDiscount = activeTab === "discount";
+      const isPro = activeTab === "pro";
+      const isRef = activeTab === "ReferringDoctors";
 
-    const actualCollection = (isAdjustment || isPayment || isRef) ? 'uploads' : collectionName;
-    const docRef = doc(db, actualCollection, docId);
-    const docSnap = await getDoc(docRef);
+      const actualCollection =
+        isAdjustment || isPayment || isRef ? "uploads" : collectionName;
+      const docRef = doc(db, actualCollection, docId);
+      const docSnap = await getDoc(docRef);
 
-    if (!docSnap.exists()) {
-      console.error('Document does not exist:', { collectionName, docId });
-      throw new Error('Document does not exist');
-    }
-
-    const docData = docSnap.data();
-    console.log('Document data (Reject):', docData);
-
-    const updateData = {};
-    const deleteFields = {};
-
-    if (isAdjustment) {
-      if (docData.rejected === true) {
-        console.warn('Document already rejected:', docId);
-        alert('This adjustment is already rejected');
-        return;
+      if (!docSnap.exists()) {
+        console.error("Document does not exist:", { collectionName, docId });
+        throw new Error("Document does not exist");
       }
-      updateData.approved = false;
-      updateData.rejected = true;
-      updateData.rejectionTimestamp = serverTimestamp();
-      updateData.rejectedbyname = currentUserInfo?.name || 'Unknown';
-      updateData.rejectedbyuid = currentUserInfo?.uid || 'Unknown';
-      if (remarks[docId]) {
-        updateData.rejectionRemarks = remarks[docId];
-      }
-    }
 
+      const docData = docSnap.data();
+      console.log("Document data (Reject):", docData);
 
-    if (isPayment) {
-      if (docData['paid approved'] === false && docData.rejected === true) {
-        console.warn('Payment already rejected:', docId);
-        alert('This payment is already rejected');
-        return;
-      }
-      updateData['paid approved'] = false;
-      updateData.rejected = true;
-      updateData['rejected at'] = serverTimestamp();
-      updateData.rejectedbyname = currentUserInfo?.name || 'Unknown';
-      updateData.rejectedbyuid = currentUserInfo?.uid || 'Unknown';
-    }
+      const updateData = {};
+      const deleteFields = {};
 
-    if (isRef) {
-      if (!docData['Referring Doctor_new']) {
-        console.warn('No Referring Doctor_new field to reject:', docId);
-        alert('No referring doctor update to reject');
-        return;
-      }
-      // Just discard the new suggestion
-      deleteFields['Referring Doctor_new'] = deleteField();
-      deleteFields.processedStatus = deleteField();
-      updateData.rejected = true;
-      updateData.rejectedAt = serverTimestamp();
-    }
-
-    if (isDoctor || isDiscount || isPro) {
-      let hasNewFields = false;
-      Object.entries(docData).forEach(([key]) => {
-        if (key.endsWith('_new')) {
-          hasNewFields = true;
-          deleteFields[key] = deleteField(); // remove the suggested new value
+      if (isAdjustment) {
+        if (docData.rejected === true) {
+          console.warn("Document already rejected:", docId);
+          alert("This adjustment is already rejected");
+          return;
         }
-      });
-      if (!hasNewFields) {
-        console.warn('No fields to reject:', docId);
-        alert('No fields to reject for this entry');
+        updateData.approved = false;
+        updateData.rejected = true;
+        updateData.rejectionTimestamp = serverTimestamp();
+        updateData.rejectedbyname = currentUserInfo?.name || "Unknown";
+        updateData.rejectedbyuid = currentUserInfo?.uid || "Unknown";
+        if (remarks[docId]) {
+          updateData.rejectionRemarks = remarks[docId];
+        }
+      }
+
+      if (isPayment) {
+        if (docData["paid approved"] === false && docData.rejected === true) {
+          console.warn("Payment already rejected:", docId);
+          alert("This payment is already rejected");
+          return;
+        }
+        updateData["paid approved"] = false;
+        updateData.rejected = true;
+        updateData["rejected at"] = serverTimestamp();
+        updateData.rejectedbyname = currentUserInfo?.name || "Unknown";
+        updateData.rejectedbyuid = currentUserInfo?.uid || "Unknown";
+      }
+
+      if (isRef) {
+        if (!docData["Referring Doctor_new"]) {
+          console.warn("No Referring Doctor_new field to reject:", docId);
+          alert("No referring doctor update to reject");
+          return;
+        }
+        // Just discard the new suggestion
+        deleteFields["Referring Doctor_new"] = deleteField();
+        deleteFields.processedStatus = deleteField();
+        updateData.rejected = true;
+        updateData.rejectedAt = serverTimestamp();
+      }
+
+      if (isDoctor || isDiscount || isPro) {
+        let hasNewFields = false;
+        Object.entries(docData).forEach(([key]) => {
+          if (key.endsWith("_new")) {
+            hasNewFields = true;
+            deleteFields[key] = deleteField(); // remove the suggested new value
+          }
+        });
+        if (!hasNewFields) {
+          console.warn("No fields to reject:", docId);
+          alert("No fields to reject for this entry");
+          return;
+        }
+        updateData.rejected = true;
+        updateData.rejectedAt = serverTimestamp();
+      }
+
+      updateData.require_approval = false;
+
+      if (
+        Object.keys(updateData).length === 0 &&
+        Object.keys(deleteFields).length === 0
+      ) {
+        console.warn("No fields to reject:", docId);
+        alert("Nothing to reject for this entry");
         return;
       }
-      updateData.rejected = true;
-      updateData.rejectedAt = serverTimestamp();
-    }
 
-    updateData.require_approval = false;
+      console.log("Rejecting document with:", { updateData, deleteFields });
+      await updateDoc(docRef, {
+        ...updateData,
+        ...deleteFields,
+      });
 
-    if (Object.keys(updateData).length === 0 && Object.keys(deleteFields).length === 0) {
-      console.warn('No fields to reject:', docId);
-      alert('Nothing to reject for this entry');
-      return;
-    }
+      console.log("Document rejected successfully:", docId);
 
-    console.log('Rejecting document with:', { updateData, deleteFields });
-    await updateDoc(docRef, {
-      ...updateData,
-      ...deleteFields,
-    });
-
-    console.log('Document rejected successfully:', docId);
-
-    // Remove from local state (same as approve)
-    {/*if (isAdjustment) {
+      // Remove from local state (same as approve)
+      {
+        /*if (isAdjustment) {
       setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
     } else if (isPayment) {
       setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
@@ -478,34 +549,34 @@ useEffect(() => {
       setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
     }
 
-    setSelected((prev) => prev.filter((id) => id !== docId));*/}
-    alert('❌ Rejected successfully');
-  } catch (err) {
-    console.error('Rejection failed:', err.message, err.code);
-    alert(`❌ Error rejecting record: ${err.message}`);
-  }
-};
-
+    setSelected((prev) => prev.filter((id) => id !== docId));*/
+      }
+      alert("❌ Rejected successfully");
+    } catch (err) {
+      console.error("Rejection failed:", err.message, err.code);
+      alert(`❌ Error rejecting record: ${err.message}`);
+    }
+  };
 
   const handleApproveAll = async () => {
     const batch = writeBatch(db);
     let dataToApprove = [];
-    let collectionName = 'uploads';
+    let collectionName = "uploads";
 
-    if (activeTab === 'adjustment') {
+    if (activeTab === "adjustment") {
       dataToApprove = filteredAdjustmentData;
-    } else if (activeTab === 'payment') {
+    } else if (activeTab === "payment") {
       dataToApprove = filteredPaymentData;
-    } else if (activeTab === 'doctor') {
-      collectionName = 'DoctorMaster';
+    } else if (activeTab === "doctor") {
+      collectionName = "DoctorMaster";
       dataToApprove = doctorMappingData;
-    } else if (activeTab === 'discount') {
-      collectionName = 'specialDiscountMaster';
+    } else if (activeTab === "discount") {
+      collectionName = "specialDiscountMaster";
       dataToApprove = specialDiscountData;
-    } else if (activeTab === 'pro') {
-      collectionName = 'PRO';
+    } else if (activeTab === "pro") {
+      collectionName = "PRO";
       dataToApprove = proUpdateData;
-    } else if (activeTab === 'ReferringDoctors') {
+    } else if (activeTab === "ReferringDoctors") {
       dataToApprove = referringDoctorUpdateData;
     } /*else if (activeTab === 'StatusRejected') {
       dataToApprove = rejectedData;
@@ -517,31 +588,31 @@ useEffect(() => {
       const docRefItem = doc(db, collectionName, row.id);
       const updateData = {};
 
-      if (activeTab === 'adjustment') {
+      if (activeTab === "adjustment") {
         updateData.approved = true;
         updateData.approvalTimestamp = serverTimestamp();
-        updateData.approvedbyname = currentUserInfo?.name || '';
-        updateData.approvedbyuid = currentUserInfo?.uid || '';
+        updateData.approvedbyname = currentUserInfo?.name || "";
+        updateData.approvedbyuid = currentUserInfo?.uid || "";
         updateData.require_approval = false;
         if (remarks[docId]) {
-        updateData.approvalRemarks = remarks[docId];
-      }
+          updateData.approvalRemarks = remarks[docId];
+        }
       }
 
-      if (activeTab === 'payment') {
+      if (activeTab === "payment") {
         if (row.paidAmount > 0) {
-          updateData['paid approved'] = true;
-          updateData['paid approved at'] = serverTimestamp();
-          updateData.paidapprovedbyname = currentUserInfo?.name || '';
-          updateData.paidapprovedbyuid = currentUserInfo?.uid || '';
+          updateData["paid approved"] = true;
+          updateData["paid approved at"] = serverTimestamp();
+          updateData.paidapprovedbyname = currentUserInfo?.name || "";
+          updateData.paidapprovedbyuid = currentUserInfo?.uid || "";
           updateData.require_approval = false;
         }
       }
 
-      if (['doctor', 'discount', 'pro'].includes(activeTab)) {
+      if (["doctor", "discount", "pro"].includes(activeTab)) {
         for (const key in row) {
-          if (key.endsWith('_new')) {
-            const originalKey = key.replace('_new', '');
+          if (key.endsWith("_new")) {
+            const originalKey = key.replace("_new", "");
             updateData[originalKey] = row[key];
             updateData[key] = deleteField();
           }
@@ -549,13 +620,15 @@ useEffect(() => {
         updateData.require_approval = false;
       }
 
-      if (activeTab === 'ReferringDoctors') {
-        if (row['Referring Doctor_new']) {
-          updateData['Referring Doctor'] = row['Referring Doctor_new'];
-          updateData['Referring Doctor_new'] = deleteField();
+      if (activeTab === "ReferringDoctors") {
+        if (row["Referring Doctor_new"]) {
+          updateData["Referring Doctor"] = row["Referring Doctor_new"];
+          updateData["Referring Doctor_new"] = deleteField();
           updateData.require_approval = false;
-          updateData.referringDoctorNameAddedByName = row.referringDoctorNameAddedByName || '';
-          updateData.referringDoctorNameAddedByUid = row.referringDoctorNameAddedByUid || '';
+          updateData.referringDoctorNameAddedByName =
+            row.referringDoctorNameAddedByName || "";
+          updateData.referringDoctorNameAddedByUid =
+            row.referringDoctorNameAddedByUid || "";
         }
       }
 
@@ -566,25 +639,37 @@ useEffect(() => {
     }
 
     if (updatedIds.length === 0) {
-      alert('✅ No entries to approve');
+      alert("✅ No entries to approve");
       return;
     }
 
     try {
       await batch.commit();
 
-      if (activeTab === 'adjustment') {
-        setAdjustmentData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'payment') {
-        setPaymentApprovalData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'doctor') {
-        setDoctorMappingData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'discount') {
-        setSpecialDiscountData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'pro') {
-        setProUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'ReferringDoctors') {
-        setReferringDoctorUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
+      if (activeTab === "adjustment") {
+        setAdjustmentData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "payment") {
+        setPaymentApprovalData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "doctor") {
+        setDoctorMappingData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "discount") {
+        setSpecialDiscountData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "pro") {
+        setProUpdateData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "ReferringDoctors") {
+        setReferringDoctorUpdateData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
       } /*else if (activeTab === 'StatusRejected') {
         setRejectedData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       }*/
@@ -592,35 +677,35 @@ useEffect(() => {
       setSelected([]);
       alert(`✅ Approved ${updatedIds.length} entries`);
     } catch (err) {
-      console.error('Batch approval failed:', err);
-      alert('❌ Error approving entries');
+      console.error("Batch approval failed:", err);
+      alert("❌ Error approving entries");
     }
   };
 
   const handleApproveSelected = async () => {
     if (selected.length === 0) {
-      alert('No items selected');
+      alert("No items selected");
       return;
     }
 
     const batch = writeBatch(db);
     let dataToApprove = [];
-    let collectionName = 'uploads';
+    let collectionName = "uploads";
 
-    if (activeTab === 'adjustment') {
+    if (activeTab === "adjustment") {
       dataToApprove = filteredAdjustmentData;
-    } else if (activeTab === 'payment') {
+    } else if (activeTab === "payment") {
       dataToApprove = filteredPaymentData;
-    } else if (activeTab === 'doctor') {
-      collectionName = 'DoctorMaster';
+    } else if (activeTab === "doctor") {
+      collectionName = "DoctorMaster";
       dataToApprove = doctorMappingData;
-    } else if (activeTab === 'discount') {
-      collectionName = 'specialDiscountMaster';
+    } else if (activeTab === "discount") {
+      collectionName = "specialDiscountMaster";
       dataToApprove = specialDiscountData;
-    } else if (activeTab === 'pro') {
-      collectionName = 'PRO';
+    } else if (activeTab === "pro") {
+      collectionName = "PRO";
       dataToApprove = proUpdateData;
-    } else if (activeTab === 'ReferringDoctors') {
+    } else if (activeTab === "ReferringDoctors") {
       dataToApprove = referringDoctorUpdateData;
     } /*else if (activeTab === 'StatusRejected') {
       dataToApprove = rejectedData;
@@ -635,31 +720,31 @@ useEffect(() => {
       const docRefItem = doc(db, collectionName, row.id);
       const updateData = {};
 
-      if (activeTab === 'adjustment') {
+      if (activeTab === "adjustment") {
         updateData.approved = true;
         updateData.approvalTimestamp = serverTimestamp();
-        updateData.approvedbyname = currentUserInfo?.name || '';
-        updateData.approvedbyuid = currentUserInfo?.uid || '';
+        updateData.approvedbyname = currentUserInfo?.name || "";
+        updateData.approvedbyuid = currentUserInfo?.uid || "";
         updateData.require_approval = false;
         if (remarks[docId]) {
-        updateData.approvalRemarks = remarks[docId];
-      }
+          updateData.approvalRemarks = remarks[docId];
+        }
       }
 
-      if (activeTab === 'payment') {
+      if (activeTab === "payment") {
         if (row.paidAmount > 0) {
-          updateData['paid approved'] = true;
-          updateData['paid approved at'] = serverTimestamp();
-          updateData.paidapprovedbyname = currentUserInfo?.name || '';
-          updateData.paidapprovedbyuid = currentUserInfo?.uid || '';
+          updateData["paid approved"] = true;
+          updateData["paid approved at"] = serverTimestamp();
+          updateData.paidapprovedbyname = currentUserInfo?.name || "";
+          updateData.paidapprovedbyuid = currentUserInfo?.uid || "";
           updateData.require_approval = false;
         }
       }
 
-      if (['doctor', 'discount', 'pro'].includes(activeTab)) {
+      if (["doctor", "discount", "pro"].includes(activeTab)) {
         for (const key in row) {
-          if (key.endsWith('_new')) {
-            const originalKey = key.replace('_new', '');
+          if (key.endsWith("_new")) {
+            const originalKey = key.replace("_new", "");
             updateData[originalKey] = row[key];
             updateData[key] = deleteField();
           }
@@ -667,14 +752,15 @@ useEffect(() => {
         updateData.require_approval = false;
       }
 
-
-      if (activeTab === 'ReferringDoctors') {
-        if (row['Referring Doctor_new']) {
-          updateData['Referring Doctor'] = row['Referring Doctor_new'];
-          updateData['Referring Doctor_new'] = deleteField();
+      if (activeTab === "ReferringDoctors") {
+        if (row["Referring Doctor_new"]) {
+          updateData["Referring Doctor"] = row["Referring Doctor_new"];
+          updateData["Referring Doctor_new"] = deleteField();
           updateData.require_approval = false;
-          updateData.referringDoctorNameAddedByName = row.referringDoctorNameAddedByName || '';
-          updateData.referringDoctorNameAddedByUid = row.referringDoctorNameAddedByUid || '';
+          updateData.referringDoctorNameAddedByName =
+            row.referringDoctorNameAddedByName || "";
+          updateData.referringDoctorNameAddedByUid =
+            row.referringDoctorNameAddedByUid || "";
         }
       }
 
@@ -685,25 +771,37 @@ useEffect(() => {
     }
 
     if (updatedIds.length === 0) {
-      alert('✅ No valid entries to approve');
+      alert("✅ No valid entries to approve");
       return;
     }
 
     try {
       await batch.commit();
 
-      if (activeTab === 'adjustment') {
-        setAdjustmentData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'payment') {
-        setPaymentApprovalData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'doctor') {
-        setDoctorMappingData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'discount') {
-        setSpecialDiscountData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'pro') {
-        setProUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
-      } else if (activeTab === 'ReferringDoctors') {
-        setReferringDoctorUpdateData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
+      if (activeTab === "adjustment") {
+        setAdjustmentData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "payment") {
+        setPaymentApprovalData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "doctor") {
+        setDoctorMappingData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "discount") {
+        setSpecialDiscountData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "pro") {
+        setProUpdateData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
+      } else if (activeTab === "ReferringDoctors") {
+        setReferringDoctorUpdateData((prev) =>
+          prev.filter((row) => !updatedIds.includes(row.id))
+        );
       } /*else if (activeTab === 'StatusRejected') {
         setRejectedData((prev) => prev.filter((row) => !updatedIds.includes(row.id)));
       }*/
@@ -711,8 +809,8 @@ useEffect(() => {
       setSelected([]);
       alert(`✅ Approved ${updatedIds.length} selected entries`);
     } catch (err) {
-      console.error('Batch approval failed:', err);
-      alert('❌ Error approving selected entries');
+      console.error("Batch approval failed:", err);
+      alert("❌ Error approving selected entries");
     }
   };
 
@@ -730,165 +828,167 @@ useEffect(() => {
     );
   };
 
-const filteredAdjustmentData = useMemo(() => {
-  if (!adjustmentData) return [];
+  const filteredAdjustmentData = useMemo(() => {
+    if (!adjustmentData) return [];
 
-  const excelDateToJSDate = (serial) => {
-    const utc_days = Math.floor(serial - 25569);
-    const utc_value = utc_days * 86400;
-    const date_info = new Date(utc_value * 1000);
-    const fractional_day = serial - Math.floor(serial);
-    const total_seconds = Math.round(fractional_day * 86400);
-    date_info.setSeconds(date_info.getSeconds() + total_seconds);
-    return date_info;
-  };
+    const excelDateToJSDate = (serial) => {
+      const utc_days = Math.floor(serial - 25569);
+      const utc_value = utc_days * 86400;
+      const date_info = new Date(utc_value * 1000);
+      const fractional_day = serial - Math.floor(serial);
+      const total_seconds = Math.round(fractional_day * 86400);
+      date_info.setSeconds(date_info.getSeconds() + total_seconds);
+      return date_info;
+    };
 
-  const normalizeDate = (value) => {
-    if (!value) return null;
+    const normalizeDate = (value) => {
+      if (!value) return null;
 
-    // If it's a number, treat as Excel serial
-    if (typeof value === "number") {
-      return excelDateToJSDate(value);
-    }
-
-    // If it's already a Date
-    if (value instanceof Date) {
-      return value;
-    }
-
-    // If it's a string (try to parse)
-    const parsed = new Date(value);
-    return isNaN(parsed.getTime()) ? null : parsed;
-  };
-
-  return adjustmentData
-    .filter((doc) => {
-      const visitDate = normalizeDate(doc["Visit Date Time"]);
-
-      if ((startDate || endDate) && visitDate) {
-        const visitDateStr = visitDate.toISOString().split("T")[0];
-        const start = startDate
-          ? new Date(startDate).toISOString().split("T")[0]
-          : null;
-        const end = endDate
-          ? new Date(endDate).toISOString().split("T")[0]
-          : null;
-
-        if (start && visitDateStr < start) return false;
-        if (end && visitDateStr > end) return false;
-      } else if ((startDate || endDate) && !visitDate) {
-        return false;
+      // If it's a number, treat as Excel serial
+      if (typeof value === "number") {
+        return excelDateToJSDate(value);
       }
 
-      return true;
-    })
-    .sort((a, b) => {
-      const serialA = parseInt(a["#"], 10) || 0;
-      const serialB = parseInt(b["#"], 10) || 0;
-      return serialA - serialB;
-    });
-}, [adjustmentData, startDate, endDate]);
+      // If it's already a Date
+      if (value instanceof Date) {
+        return value;
+      }
 
+      // If it's a string (try to parse)
+      const parsed = new Date(value);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    };
+
+    return adjustmentData
+      .filter((doc) => {
+        const visitDate = normalizeDate(doc["Visit Date Time"]);
+
+        if ((startDate || endDate) && visitDate) {
+          const visitDateStr = visitDate.toISOString().split("T")[0];
+          const start = startDate
+            ? new Date(startDate).toISOString().split("T")[0]
+            : null;
+          const end = endDate
+            ? new Date(endDate).toISOString().split("T")[0]
+            : null;
+
+          if (start && visitDateStr < start) return false;
+          if (end && visitDateStr > end) return false;
+        } else if ((startDate || endDate) && !visitDate) {
+          return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        const serialA = parseInt(a["#"], 10) || 0;
+        const serialB = parseInt(b["#"], 10) || 0;
+        return serialA - serialB;
+      });
+  }, [adjustmentData, startDate, endDate]);
 
   const filteredPaymentData = useMemo(() => {
-  if (!paymentApprovalData) return [];
+    if (!paymentApprovalData) return [];
 
-  const excelDateToJSDate = (serial) => {
-    const utc_days = Math.floor(serial - 25569);
-    const utc_value = utc_days * 86400;
-    const date_info = new Date(utc_value * 1000);
-    const fractional_day = serial - Math.floor(serial);
-    const total_seconds = Math.round(fractional_day * 86400);
-    date_info.setSeconds(date_info.getSeconds() + total_seconds);
-    return date_info;
-  };
+    const excelDateToJSDate = (serial) => {
+      const utc_days = Math.floor(serial - 25569);
+      const utc_value = utc_days * 86400;
+      const date_info = new Date(utc_value * 1000);
+      const fractional_day = serial - Math.floor(serial);
+      const total_seconds = Math.round(fractional_day * 86400);
+      date_info.setSeconds(date_info.getSeconds() + total_seconds);
+      return date_info;
+    };
 
-  const normalizeDate = (value) => {
-    if (!value) return null;
+    const normalizeDate = (value) => {
+      if (!value) return null;
 
-    if (typeof value === "number") {
-      return excelDateToJSDate(value);
-    }
-
-    if (value instanceof Date) {
-      return value;
-    }
-
-    const parsed = new Date(value);
-    return isNaN(parsed.getTime()) ? null : parsed;
-  };
-
-  return paymentApprovalData
-    .filter((item) => {
-      const visitDate = normalizeDate(item["Visit Date Time"]);
-
-      if ((startDate || endDate) && visitDate) {
-        const visitDateStr = visitDate.toISOString().split("T")[0];
-        const start = startDate
-          ? new Date(startDate).toISOString().split("T")[0]
-          : null;
-        const end = endDate
-          ? new Date(endDate).toISOString().split("T")[0]
-          : null;
-
-        if (start && visitDateStr < start) return false;
-        if (end && visitDateStr > end) return false;
-      } else if ((startDate || endDate) && !visitDate) {
-        return false;
+      if (typeof value === "number") {
+        return excelDateToJSDate(value);
       }
 
-      return true;
-    })
-    .sort((a, b) => {
-      const serialA = parseInt(a["#"], 10) || 0;
-      const serialB = parseInt(b["#"], 10) || 0;
-      return serialA - serialB;
-    });
-}, [paymentApprovalData, startDate, endDate]);
+      if (value instanceof Date) {
+        return value;
+      }
+
+      const parsed = new Date(value);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    };
+
+    return paymentApprovalData
+      .filter((item) => {
+        const visitDate = normalizeDate(item["Visit Date Time"]);
+
+        if ((startDate || endDate) && visitDate) {
+          const visitDateStr = visitDate.toISOString().split("T")[0];
+          const start = startDate
+            ? new Date(startDate).toISOString().split("T")[0]
+            : null;
+          const end = endDate
+            ? new Date(endDate).toISOString().split("T")[0]
+            : null;
+
+          if (start && visitDateStr < start) return false;
+          if (end && visitDateStr > end) return false;
+        } else if ((startDate || endDate) && !visitDate) {
+          return false;
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        const serialA = parseInt(a["#"], 10) || 0;
+        const serialB = parseInt(b["#"], 10) || 0;
+        return serialA - serialB;
+      });
+  }, [paymentApprovalData, startDate, endDate]);
 
   const getUniqueDates = (data) => {
     const dates = new Set();
     data.forEach((item) => {
-      if (typeof item['Visit Date Time'] === 'number') {
-        dates.add(excelDateToString(item['Visit Date Time'], true));
+      if (typeof item["Visit Date Time"] === "number") {
+        dates.add(excelDateToString(item["Visit Date Time"], true));
       }
     });
     return Array.from(dates).sort();
   };
 
   const renderAdjustmentTable = (data, collectionName) => {
-    const headers = [
-      { label: 'Visit ID', key: 'Visit ID' },
-      { label: 'Visit Date Time', key: 'Visit Date Time' },
-      { label: 'Patient Name', key: 'Patient Name' },
-      { label: 'Referring Doctor', key: 'Referring Doctor' },
-      { label: 'INCENTIVE_GROUP', key: 'INCENTIVE_GROUP' },
-      { label: 'Total Price', key: 'Total Price' },
-      { label: 'Total Discount Amount', key: 'Total Discount Amount' },
-      { label: 'Total Net Price', key: 'Total Net Price' },
-      { label: 'Procedure', key: 'Billable Items'},
-      { label: 'S Discount Master', key: 'discountPrice' },
-      { label: 'Payable Amount', key: 'sDisPayable' },
-      { label: 'Adjustment', key: 'userSDis' },
-      { label: 'isRejected', key:'rejected'},
-      { label: 'Adjustment Remark', key:'adjustmentRemarks'},
-      
+    const baseHeaders = [
+      { label: "Visit ID", key: "Visit ID" },
+      { label: "Visit Date Time", key: "Visit Date Time" },
+      { label: "Patient Name", key: "Patient Name" },
+      { label: "Referring Doctor", key: "Referring Doctor" },
+      { label: "INCENTIVE_GROUP", key: "INCENTIVE_GROUP" },
+      { label: "Total Price", key: "Total Price" },
+      { label: "Total Discount Amount", key: "Total Discount Amount" },
+      { label: "Total Net Price", key: "Total Net Price" },
+      { label: "Procedure", key: "Billable Items" },
+      { label: "S Discount Master", key: "discountPrice" },
+      { label: "Payable Amount", key: "sDisPayable" },
+      { label: "Adjustment", key: "userSDis" },
+      { label: "isRejected", key: "rejected" },
+      { label: "Adjustment Remark", key: "adjustmentRemarks" },
+      { label: "Rejection At", key: "rejectionTimestamp" },
+      { label: "Rejected By", key: "rejectedbyname" },
     ];
+    const headers =
+      activeTab === "adjustment"
+        ? baseHeaders.filter(
+            (h) => !["rejectionTimestamp", "rejectedbyname"].includes(h.key)
+          )
+        : baseHeaders;
 
     const uniqueDates = getUniqueDates(data);
 
     const selectedDate = dateFilter
-    ? parse(dateFilter, "dd/MM/yyyy", new Date())
-    : null;
+      ? parse(dateFilter, "dd/MM/yyyy", new Date())
+      : null;
 
     return (
       <div className="space-y-4">
-        {(activeTab === 'adjustment' || activeTab === 'payment') && (
-          
-          
+        {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
-
-            
             <select
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
@@ -903,65 +1003,31 @@ const filteredAdjustmentData = useMemo(() => {
             </select>
 
             {/* Select Date */}
-        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            placeholder="Start Date"
-          />
-          <span className="text-gray-500 text-sm">to</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            placeholder="End Date"
-          />
-        </div>
-
-      
+            <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                placeholder="Start Date"
+              />
+              <span className="text-gray-500 text-sm">to</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                placeholder="End Date"
+              />
+            </div>
           </div>
         )}
 
-        {/*<div className="bg-white shadow rounded-lg overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200 text-sm">
-          <thead className="bg-gray-300">
-            <tr>
-              <th className="px-4 py-2 border border-gray-300">ID</th>
-              <th className="px-4 py-2 border border-gray-300">Name</th>
-              <th className="px-4 py-2 border border-gray-300">
-                Approval/Rejection Remark
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((row) => (
-              <tr key={row.id} className="border-b">
-                <td className="px-4 py-2 border">{row.id}</td>
-                <td className="px-4 py-2 border">{row.name}</td>
-                <td className="px-4 py-2 border">
-                  <input
-                    type="text"
-                    value={remarks[row.id] || ""}
-                    onChange={(e) => handleRemarkChange(row.id, e.target.value)}
-                    placeholder="Enter remark"
-                    className="w-full border rounded px-2 py-1 text-sm"
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>*/}
-    
         <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
           <table className="min-w-full border-separate border-spacing-0">
             <thead className="bg-gray-200 sticky top-0 shadow-sm z-10">
               <tr>
+              {activeTab === "adjustment" && (
                 <th className="border-b border-r border-gray-300 px-3 py-2 text-left font-semibold text-gray-700 min-w-[50px] whitespace-nowrap">
                   <input
                     type="checkbox"
@@ -969,6 +1035,7 @@ const filteredAdjustmentData = useMemo(() => {
                     onChange={() => handleSelectAll(data)}
                   />
                 </th>
+              )}
                 {headers.map(({ label, key }) => (
                   <th
                     key={label}
@@ -976,29 +1043,51 @@ const filteredAdjustmentData = useMemo(() => {
                   >
                     <div className="flex items-center gap-2">
                       {label}
-                      {key === 'Visit Date Time' && (
+                      {key === "Visit Date Time" && (
                         <Calendar1Icon className="h-4 w-4 text-gray-500" />
                       )}
                     </div>
                   </th>
                 ))}
-                <th className="border-b border-gray-300 px-20 py-2 text-left font-semibold text-gray-700">Approval/Rejection Remark</th>
+                <th className="border-b border-gray-300 px-20 py-2 text-left font-semibold text-gray-700">
+                  Approval/Rejection Remark
+                </th>
               </tr>
             </thead>
             <tbody>
               {data.map((item, idx) => (
-                <tr key={item.id || idx} className="hover:bg-gray-50 transition-all">
-                  <td className="border-b border-r border-gray-200 px-3 py-2">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(item.id)}
-                      onChange={() => handleToggleSelect(item.id)}
-                    />
-                  </td>
+                <tr
+                  key={item.id || idx}
+                  className="hover:bg-gray-50 transition-all"
+                >
+                  {activeTab === "adjustment" && (
+                    <td className="border-b border-r border-gray-200 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(item.id)}
+                        onChange={() => handleToggleSelect(item.id)}
+                      />
+                    </td>
+                  )}
+
                   {headers.map(({ key, label }) => {
-                    let value = item[key] || '';
-                    if (key === 'Visit Date Time' && typeof value === 'number') {
+                    let value = item[key] || "";
+                    if (
+                      key === "Visit Date Time" &&
+                      typeof value === "number"
+                    ) {
                       value = excelDateToString(value, true);
+                    }
+                    // Firestore / JS timestamp handling
+                    if (key === "rejectionTimestamp" && value) {
+                      // If it's Firestore Timestamp
+                      if (value.seconds) {
+                        value = new Date(value.seconds * 1000).toLocaleString();
+                      }
+                      // If it's stored as millis
+                      else if (typeof value === "number") {
+                        value = new Date(value).toLocaleString();
+                      }
                     }
                     return (
                       <td
@@ -1007,43 +1096,44 @@ const filteredAdjustmentData = useMemo(() => {
                       >
                         {String(value)}
                       </td>
-                      
                     );
                   })}
-                 <td className="px-4 py-2 border">
-  {activeTab !== "StatusRejected" ? (
-    <input
-      type="text"
-      value={remarks[item.id] ?? item.approvalRemarks ?? ""}
-      onChange={(e) => handleRemarkChange(item.id, e.target.value)}
-      placeholder="Enter remark"
-      className="w-full border rounded px-2 py-1 text-sm"
-    />
-  ) : (
-    <span>{remarks[item.id] ?? item.rejectionRemarks ?? ""}</span>
-  )}
-</td>
-
+                  <td className="px-4 py-2 border">
+                    {activeTab !== "StatusRejected" ? (
+                      <input
+                        type="text"
+                        value={remarks[item.id] ?? item.approvalRemarks ?? ""}
+                        onChange={(e) =>
+                          handleRemarkChange(item.id, e.target.value)
+                        }
+                        placeholder="Enter remark"
+                        className="w-full border rounded px-2 py-1 text-sm"
+                      />
+                    ) : (
+                      <span>
+                        {remarks[item.id] ?? item.rejectionRemarks ?? ""}
+                      </span>
+                    )}
+                  </td>
 
                   <td className="sticky right-0 bg-white border-l border-gray-300 z-20 px-3 py-2">
-  {activeTab !== "StatusRejected" && (
-    <div className="flex items-center gap-2">
-      <button
-        className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
-        onClick={() => handleApprove(collectionName, item.id)}
-      >
-        Approve
-      </button>
-      <button
-        className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
-        onClick={() => handleReject(collectionName, item.id)}
-      >
-        Reject
-      </button>
-    </div>
-  )}
-</td>
-
+                    {activeTab !== "StatusRejected" && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+                          onClick={() => handleApprove(collectionName, item.id)}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+                          onClick={() => handleReject(collectionName, item.id)}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -1054,28 +1144,28 @@ const filteredAdjustmentData = useMemo(() => {
   };
 
   const paymentHeaders = [
-    { label: 'Visit ID', key: 'Visit ID' },
-    { label: 'Visit Date Time', key: 'Visit Date Time' },
-    { label: 'Patient Name', key: 'Patient Name' },
-    { label: 'Referring Doctor', key: 'Referring Doctor' },
-    { label: 'INCENTIVE_GROUP', key: 'INCENTIVE_GROUP' },
-    { label: 'PRO', key: 'PRO' },
-    { label: 'Total Price', key: 'Total Price' },
-    { label: 'Total Discount Amount', key: 'Total Discount Amount' },
-    { label: 'Total Net Price', key: 'Total Net Price' },
-    { label: 'paidAmount', key: 'paidAmount' },
-    { label: 'Payable Amount', key: 'sDisPayable' },
+    { label: "Visit ID", key: "Visit ID" },
+    { label: "Visit Date Time", key: "Visit Date Time" },
+    { label: "Patient Name", key: "Patient Name" },
+    { label: "Referring Doctor", key: "Referring Doctor" },
+    { label: "INCENTIVE_GROUP", key: "INCENTIVE_GROUP" },
+    { label: "PRO", key: "PRO" },
+    { label: "Total Price", key: "Total Price" },
+    { label: "Total Discount Amount", key: "Total Discount Amount" },
+    { label: "Total Net Price", key: "Total Net Price" },
+    { label: "paidAmount", key: "paidAmount" },
+    { label: "Payable Amount", key: "sDisPayable" },
   ];
 
   const TabButton = ({ tab, label, count }) => (
     <button
       onClick={() => setActiveTab(tab)}
       className={`relative px-4 py-2 rounded text-sm flex items-center gap-2 ${
-        activeTab === tab ? 'bg-black text-white' : 'bg-gray-200 text-black'
+        activeTab === tab ? "bg-black text-white" : "bg-gray-200 text-black"
       }`}
     >
       <span>{label}</span>
-      {typeof count === 'number' && (
+      {typeof count === "number" && (
         <span className="bg-white text-black text-xs px-2 py-0.5 rounded-full">
           {count}
         </span>
@@ -1092,7 +1182,7 @@ const filteredAdjustmentData = useMemo(() => {
 
     return (
       <div className="space-y-4">
-        {(activeTab === 'adjustment' || activeTab === 'payment') && (
+        {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
             <select
               value={dateFilter}
@@ -1106,24 +1196,24 @@ const filteredAdjustmentData = useMemo(() => {
                 </option>
               ))}
             </select>
-             {/* Select Date */}
-        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            placeholder="Start Date"
-          />
-          <span className="text-gray-500 text-sm">to</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
-            placeholder="End Date"
-          />
-        </div>
+            {/* Select Date */}
+            <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                placeholder="Start Date"
+              />
+              <span className="text-gray-500 text-sm">to</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                placeholder="End Date"
+              />
+            </div>
           </div>
         )}
         <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
@@ -1144,7 +1234,8 @@ const filteredAdjustmentData = useMemo(() => {
                   >
                     <div className="flex items-center gap-2">
                       {header.label || header}
-                      {(header.key === 'Visit Date Time' || header === 'Visit Date Time') && (
+                      {(header.key === "Visit Date Time" ||
+                        header === "Visit Date Time") && (
                         <Calendar1Icon className="h-4 w-4 text-gray-500" />
                       )}
                     </div>
@@ -1157,7 +1248,10 @@ const filteredAdjustmentData = useMemo(() => {
             </thead>
             <tbody>
               {data.map((item, idx) => (
-                <tr key={item.id || idx} className="hover:bg-gray-50 transition">
+                <tr
+                  key={item.id || idx}
+                  className="hover:bg-gray-50 transition"
+                >
                   <td className="border border-gray-200 px-4 py-2">
                     <input
                       type="checkbox"
@@ -1167,21 +1261,23 @@ const filteredAdjustmentData = useMemo(() => {
                   </td>
                   {headers.map((header) => {
                     const key = header.key || header;
-                    let value = item[key] || '';
+                    let value = item[key] || "";
                     if (
-                      (header.label === 'Visit Date Time' || key === 'Visit Date Time') &&
-                      typeof value === 'number'
+                      (header.label === "Visit Date Time" ||
+                        key === "Visit Date Time") &&
+                      typeof value === "number"
                     ) {
                       value = excelDateToString(value, true);
                     }
                     return (
-                      <td key={key} className="border border-gray-200 px-4 py-2 whitespace-nowrap text-gray-800">
+                      <td
+                        key={key}
+                        className="border border-gray-200 px-4 py-2 whitespace-nowrap text-gray-800"
+                      >
                         {String(value)}
                       </td>
                     );
                   })}
-              
-
 
                   <td className="border border-gray-200 px-4 py-2">
                     <button
@@ -1204,7 +1300,9 @@ const filteredAdjustmentData = useMemo(() => {
 
   const approveSelectedLabel =
     selectedSum > 0
-      ? `✅ Approve Selected (${selected.length}) - Sum: ₹${selectedSum.toLocaleString()}`
+      ? `✅ Approve Selected (${
+          selected.length
+        }) - Sum: ₹${selectedSum.toLocaleString()}`
       : `✅ Approve Selected (${selected.length})`;
 
   return (
@@ -1212,7 +1310,7 @@ const filteredAdjustmentData = useMemo(() => {
       <h1 className="text-xl font-bold mb-4">Pending Approvals</h1>
 
       <div className="flex gap-2 mb-10">
-        {(userRole === 'Admin' || userRole === 'Accountant') && (
+        {(userRole === "Admin" || userRole === "Accountant") && (
           <>
             <TabButton
               tab="adjustment"
@@ -1227,7 +1325,7 @@ const filteredAdjustmentData = useMemo(() => {
           </>
         )}
 
-        {(userRole === 'Admin' || userRole === 'Data Mapper') && (
+        {(userRole === "Admin" || userRole === "Data Mapper") && (
           <>
             <TabButton
               tab="doctor"
@@ -1258,14 +1356,21 @@ const filteredAdjustmentData = useMemo(() => {
         )}
       </div>
 
-      {['adjustment', 'payment', 'doctor', 'discount', 'pro', 'ReferringDoctors'].includes(activeTab) && (
+      {[
+        "adjustment",
+        "payment",
+        "doctor",
+        "discount",
+        "pro",
+        "ReferringDoctors",
+      ].includes(activeTab) && (
         <div className="mb-4 flex items-center gap-6">
-          {activeTab === 'adjustment' && (
+          {activeTab === "adjustment" && (
             <span className="font-semibold text-blue-700">
               Total Adjustment Amount: ₹{totalAdjustmentAmount.toLocaleString()}
             </span>
           )}
-          {activeTab === 'payment' && (
+          {activeTab === "payment" && (
             <span className="font-semibold text-green-700">
               Total Paid Amount: ₹{totalPaidAmount.toLocaleString()}
             </span>
@@ -1285,13 +1390,17 @@ const filteredAdjustmentData = useMemo(() => {
         </div>
       )}
 
-      {activeTab === 'adjustment' && renderAdjustmentTable(filteredAdjustmentData, 'Uploads')}
-      {activeTab === 'payment' && renderTable(filteredPaymentData, 'Uploads', paymentHeaders)}
-      {activeTab === 'doctor' && renderTable(doctorMappingData, 'DoctorMaster')}
-      {activeTab === 'discount' && renderTable(specialDiscountData, 'specialDiscountMaster')}
-      {activeTab === 'pro' && renderTable(proUpdateData, 'PRO')}
-      {activeTab === 'ReferringDoctors' && renderTable(referringDoctorUpdateData, 'uploads')}
-      {activeTab === 'StatusRejected' && renderAdjustmentTable(rejectedData, )}
+      {activeTab === "adjustment" &&
+        renderAdjustmentTable(filteredAdjustmentData, "Uploads")}
+      {activeTab === "payment" &&
+        renderTable(filteredPaymentData, "Uploads", paymentHeaders)}
+      {activeTab === "doctor" && renderTable(doctorMappingData, "DoctorMaster")}
+      {activeTab === "discount" &&
+        renderTable(specialDiscountData, "specialDiscountMaster")}
+      {activeTab === "pro" && renderTable(proUpdateData, "PRO")}
+      {activeTab === "ReferringDoctors" &&
+        renderTable(referringDoctorUpdateData, "uploads")}
+      {activeTab === "StatusRejected" && renderAdjustmentTable(rejectedData)}
     </div>
   );
 };

@@ -76,19 +76,19 @@ const filteredData = editableData.filter((row) =>
 const fixedDoctorColumns = [
   'LOCATION',
   'UniqueId',
-  'DR.NAME  ',
+  'DR.NAME',
   'DR. NAME CODE',
-  'HOSPITAL NAME ',
-  'DEGREE ',
+  'HOSPITAL NAME',
+  'DEGREE',
   'CONTACT NO',
   'OLD PRO',
-  'PRESENT PRO ',
-  'INCENTIVE GROUP ',
+  'PRESENT PRO',
+  'INCENTIVE GROUP',
   'CONVERSION INCENTIVE GROUP',
   'INCENTIVE CYCLE',
   'CONFIRMATION',
   'VERIFIED',
-  'TARGET INVESTIGATION ',
+  'TARGET INVESTIGATION',
 ];
 
 {/*const fixedRmpColumns = [
@@ -178,15 +178,16 @@ useEffect(() => {
       setUploadStatus('Error: No file selected');
       return;
     }
-
+  
     try {
       setUploadStatus('Uploading...');
-
+  
       const storageRef = ref(storage, 'master/master.xlsx');
       const uploadTask = uploadBytesResumable(storageRef, file);
-
+  
       await new Promise((resolve, reject) => {
-        uploadTask.on('state_changed',
+        uploadTask.on(
+          'state_changed',
           (snapshot) => {
             const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
             console.log(`Master file upload progress: ${progress.toFixed(2)}%`);
@@ -201,56 +202,57 @@ useEffect(() => {
           }
         );
       });
-
+  
       const reader = new FileReader();
       reader.onload = async (e) => {
         const data = new Uint8Array(e.target.result);
         const workbook = XLSX.read(data, { type: 'array' });
-
+  
         let discountMasterCount = 0;
         let doctorGroupCount = 0;
-
+  
         for (const sheetName of workbook.SheetNames) {
           const cleanSheetName = sheetName.trim().toLowerCase();
-
+  
           // ======== PROCESS DISCOUNT MASTER ============
           if (cleanSheetName.includes('discount calculation')) {
             const worksheet = workbook.Sheets[sheetName];
             const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false, defval: null });
-
+  
             const headers = jsonData[0];
             while (headers.length && headers[headers.length - 1] == null) headers.pop();
             const rows = jsonData.slice(3);
-
+  
             let batch = writeBatch(db);
             let batchCount = 0;
             const discountDocMap = new Map();
             const discountDocIds = [];
-
+  
             // Process rows and build doc map
             rows.forEach(row => {
               if (row.every(cell => cell === null || cell === '')) return;
               const docData = {};
               headers.forEach((header, index) => {
-                if (header == null) return;
-                docData[header] = row[index] || null;
+                if (!header) return;
+                const cleanHeader = header.trim(); // 🔹 strip spaces
+                docData[cleanHeader] = row[index] || null;
               });
               if (docData['UniqueId']) {
                 discountDocIds.push(docData['UniqueId']);
                 discountDocMap.set(docData['UniqueId'], docData);
               }
             });
-
+  
             // Fetch existing docs in chunks of 30
             const existingDiscountData = new Map();
             for (let i = 0; i < discountDocIds.length; i += 30) {
               const chunk = discountDocIds.slice(i, i + 30);
-              if (chunk.length === 0) continue;
+              if (!chunk.length) continue;
               const q = query(collection(db, 'specialDiscountMaster'), where(documentId(), 'in', chunk));
               const snapshot = await getDocs(q);
               snapshot.forEach(doc => existingDiscountData.set(doc.id, doc.data()));
             }
-
+  
             // Process documents
             for (const docId of discountDocIds) {
               const docData = discountDocMap.get(docId);
@@ -260,21 +262,24 @@ useEffect(() => {
                 sheet: 'S. DISCOUNT CALCULATION',
                 uploadedAt: new Date().toISOString()
               };
-
+  
               if (existing) {
                 let hasChanges = false;
                 headers.forEach(header => {
                   if (!header) return;
-                  const currentVal = existing[header] ?? null;
-                  const newVal = docData[header] ?? null;
-                  const newField = `${header}_new`;
+                  const cleanHeader = header.trim();
+                  const currentVal = existing[cleanHeader] ?? null;
+                  const newVal = docData[cleanHeader] ?? null;
+                  const newField = `${cleanHeader}_new`;
                   const existingNewVal = existing[newField] ?? null;
+  
                   if (JSON.stringify(currentVal) !== JSON.stringify(newVal) &&
-                    JSON.stringify(existingNewVal) !== JSON.stringify(newVal)) {
+                      JSON.stringify(existingNewVal) !== JSON.stringify(newVal)) {
                     updateData[newField] = newVal;
                     hasChanges = true;
                   }
                 });
+  
                 if (hasChanges) {
                   const docRef = doc(db, 'specialDiscountMaster', docId);
                   batch.update(docRef, updateData);
@@ -288,56 +293,57 @@ useEffect(() => {
                 batchCount++;
                 discountMasterCount++;
               }
-
+  
               if (batchCount >= 500) {
                 await batch.commit();
                 batch = writeBatch(db);
                 batchCount = 0;
               }
             }
-
+  
             if (batchCount > 0) await batch.commit();
             console.log(`Completed S. DISCOUNT CALCULATION: ${discountMasterCount} rows saved.`);
           }
-
+  
           // ======== PROCESS DOCTOR GROUP ============
           else if (cleanSheetName.includes('doctor group 2')) {
             const worksheet = workbook.Sheets[sheetName];
             const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false, defval: null });
-
+  
             const headers = jsonData[2];
             while (headers.length && headers[headers.length - 1] == null) headers.pop();
             const rows = jsonData.slice(3);
-
+  
             let batch = writeBatch(db);
             let batchCount = 0;
             const doctorDocMap = new Map();
             const doctorDocIds = [];
-
+  
             // Process rows and build doc map
             rows.forEach(row => {
               if (row.every(cell => cell === null || cell === '')) return;
               const docData = {};
               headers.forEach((header, index) => {
-                if (header == null) return;
-                docData[header] = row[index] || null;
+                if (!header) return;
+                const cleanHeader = header.trim(); // 🔹 strip spaces
+                docData[cleanHeader] = row[index] || null;
               });
               if (docData['UniqueId']) {
                 doctorDocIds.push(docData['UniqueId']);
                 doctorDocMap.set(docData['UniqueId'], docData);
               }
             });
-
+  
             // Fetch existing docs in chunks of 30
             const existingDoctorData = new Map();
             for (let i = 0; i < doctorDocIds.length; i += 30) {
               const chunk = doctorDocIds.slice(i, i + 30);
-              if (chunk.length === 0) continue;
+              if (!chunk.length) continue;
               const q = query(collection(db, 'DoctorMaster'), where(documentId(), 'in', chunk));
               const snapshot = await getDocs(q);
               snapshot.forEach(doc => existingDoctorData.set(doc.id, doc.data()));
             }
-
+  
             // Process documents
             for (const docId of doctorDocIds) {
               const docData = doctorDocMap.get(docId);
@@ -347,21 +353,24 @@ useEffect(() => {
                 sheet: 'S. DISCOUNT DOCTOR GROUP 2',
                 uploadedAt: new Date().toISOString()
               };
-
+  
               if (existing) {
                 let hasChanges = false;
                 headers.forEach(header => {
                   if (!header) return;
-                  const currentVal = existing[header] ?? null;
-                  const newVal = docData[header] ?? null;
-                  const newField = `${header}_new`;
+                  const cleanHeader = header.trim();
+                  const currentVal = existing[cleanHeader] ?? null;
+                  const newVal = docData[cleanHeader] ?? null;
+                  const newField = `${cleanHeader}_new`;
                   const existingNewVal = existing[newField] ?? null;
+  
                   if (JSON.stringify(currentVal) !== JSON.stringify(newVal) &&
-                    JSON.stringify(existingNewVal) !== JSON.stringify(newVal)) {
+                      JSON.stringify(existingNewVal) !== JSON.stringify(newVal)) {
                     updateData[newField] = newVal;
                     hasChanges = true;
                   }
                 });
+  
                 if (hasChanges) {
                   const docRef = doc(db, 'DoctorMaster', docId);
                   batch.update(docRef, updateData);
@@ -375,35 +384,36 @@ useEffect(() => {
                 batchCount++;
                 doctorGroupCount++;
               }
-
+  
               if (batchCount >= 500) {
                 await batch.commit();
                 batch = writeBatch(db);
                 batchCount = 0;
               }
             }
-
+  
             if (batchCount > 0) await batch.commit();
             console.log(`Completed Doctor Group: ${doctorGroupCount} rows saved.`);
           }
-
+  
           // Skip unknown sheets
           else {
             console.warn(`Skipping unknown sheet: ${sheetName}`);
           }
         }
-
+  
         setUploadStatus(`Upload successful! Discount Master: ${discountMasterCount} rows, Doctor Group: ${doctorGroupCount} rows.`);
       };
-
+  
       reader.onerror = () => setUploadStatus('Error: Failed to read file');
       reader.readAsArrayBuffer(file);
-
+  
     } catch (error) {
       console.error('Upload error:', error);
       setUploadStatus(`Error: ${error.message}`);
     }
   };
+  
 
 
 
