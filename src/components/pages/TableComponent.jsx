@@ -325,9 +325,18 @@ const TableComponent = ({
       return (
         <tr
           key={doc.id}
-          className={`hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 transition-all duration-200 ${
-            index % 2 === 0 ? "bg-white" : "bg-gray-50/30"
-          }`}
+          className={`
+    hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 transition-all duration-200
+    ${
+      doc.rejected
+        ? "bg-red-100"
+        : doc.approved === false
+        ? "bg-yellow-100"
+        : index % 2 === 0
+        ? "bg-white"
+        : "bg-gray-50/30"
+    }
+  `}
         >
           <td className="px-4 py-3 text-sm text-gray-700 font-medium border-r border-gray-100">
             {serialNo}
@@ -648,7 +657,7 @@ const TableComponent = ({
                     isClearable
                     menuPosition="fixed"
                   />
-                   <button
+                  <button
                     className="ml-2 px-2 py-1 border rounded text-sm"
                     onClick={() => {
                       setLatestAssignId(calculateLatestAssignId());

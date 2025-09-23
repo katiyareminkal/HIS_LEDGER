@@ -409,7 +409,7 @@ const PendingApprovalPage = () => {
           prev.filter((item) => item.id !== docId)
         );
       } else if (isDiscount) {
-        setSpecialDiscountMaster((prev) =>
+        setSpecialDiscountData((prev) =>
           prev.filter((item) => item.id !== docId)
         );
       } else if (isPro) {
@@ -532,25 +532,8 @@ const PendingApprovalPage = () => {
       });
 
       console.log("Document rejected successfully:", docId);
-
-      // Remove from local state (same as approve)
-      {
-        /*if (isAdjustment) {
       setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isPayment) {
-      setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isDoctor) {
-      setDoctorMappingData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isDiscount) {
-      setSpecialDiscountMaster((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isPro) {
-      setProUpdateData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isRef) {
-      setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
-    }
-
-    setSelected((prev) => prev.filter((id) => id !== docId));*/
-      }
+      setRejectedData((prev) => [...prev, { ...adjustmentData.find((item) => item.id === docId), rejected: true }]);          
       alert("❌ Rejected successfully");
     } catch (err) {
       console.error("Rejection failed:", err.message, err.code);
@@ -989,18 +972,6 @@ const PendingApprovalPage = () => {
       <div className="space-y-4">
         {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">All Dates</option>
-              {uniqueDates.map((date) => (
-                <option key={date} value={date}>
-                  {date}
-                </option>
-              ))}
-            </select>
 
             {/* Select Date */}
             <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
@@ -1180,22 +1151,15 @@ const PendingApprovalPage = () => {
     const headers = customHeaders || Object.keys(data[0] || {});
     const uniqueDates = getUniqueDates(data);
 
+    const selectedDate = dateFilter
+      ? parse(dateFilter, "dd/MM/yyyy", new Date())
+      : null;
+  
     return (
       <div className="space-y-4">
-        {(activeTab === "adjustment" || activeTab === "payment") && (
+       {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">All Payment Dates</option>
-              {uniqueDates.map((date) => (
-                <option key={date} value={date}>
-                  {date}
-                </option>
-              ))}
-            </select>
+
             {/* Select Date */}
             <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
               <input
@@ -1216,6 +1180,7 @@ const PendingApprovalPage = () => {
             </div>
           </div>
         )}
+  
         <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
           <table className="min-w-full border-separate border-spacing-0">
             <thead className="bg-gray-200 sticky top-0 shadow-sm z-10">
@@ -1227,31 +1192,32 @@ const PendingApprovalPage = () => {
                     onChange={() => handleSelectAll(data)}
                   />
                 </th>
-                {headers.map((header, index) => (
-                  <th
-                    key={header.label || header}
-                    className={`border border-gray-300 px-4 py-2 text-left font-semibold text-gray-700 min-w-[140px] whitespace-nowrap`}
-                  >
-                    <div className="flex items-center gap-2">
-                      {header.label || header}
-                      {(header.key === "Visit Date Time" ||
-                        header === "Visit Date Time") && (
-                        <Calendar1Icon className="h-4 w-4 text-gray-500" />
-                      )}
-                    </div>
-                  </th>
-                ))}
-                <th className="border border-gray-300 px-4 py-2 text-left font-semibold text-gray-700 rounded-tr-lg">
+                {headers.map((header, index) => {
+                  const key = header.key || header;
+                  const isNewColumn = key.endsWith('_new');
+                  return (
+                    <th
+                      key={key}
+                      className={`border border-gray-300 px-4 py-2 text-left font-semibold min-w-[140px] whitespace-nowrap ${
+                        isNewColumn
+                          ? 'bg-yellow-100 text-yellow-900'
+                          : 'text-gray-700 bg-gray-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {header.label || header}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="border border-gray-300 px-4 py-2 text-left font-semibold rounded-tr-lg">
                   Action
                 </th>
               </tr>
             </thead>
             <tbody>
               {data.map((item, idx) => (
-                <tr
-                  key={item.id || idx}
-                  className="hover:bg-gray-50 transition"
-                >
+                <tr key={item.id || idx} className="hover:bg-gray-50 transition">
                   <td className="border border-gray-200 px-4 py-2">
                     <input
                       type="checkbox"
@@ -1261,24 +1227,26 @@ const PendingApprovalPage = () => {
                   </td>
                   {headers.map((header) => {
                     const key = header.key || header;
-                    let value = item[key] || "";
+                    let value = item[key] ?? '';
+                    const isNewColumn = key.endsWith('_new');
                     if (
-                      (header.label === "Visit Date Time" ||
-                        key === "Visit Date Time") &&
+                      key === "Visit Date Time" &&
                       typeof value === "number"
                     ) {
                       value = excelDateToString(value, true);
                     }
+  
                     return (
                       <td
                         key={key}
-                        className="border border-gray-200 px-4 py-2 whitespace-nowrap text-gray-800"
+                        className={`border border-gray-200 px-4 py-2 whitespace-nowrap ${
+                          isNewColumn ? 'bg-yellow-50 text-yellow-800 font-medium' : 'text-gray-800'
+                        }`}
                       >
                         {String(value)}
                       </td>
                     );
                   })}
-
                   <td className="border border-gray-200 px-4 py-2">
                     <button
                       className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
@@ -1295,6 +1263,7 @@ const PendingApprovalPage = () => {
       </div>
     );
   };
+  
 
   if (loading) return <div className="p-6">Loading...</div>;
 
@@ -1391,9 +1360,9 @@ const PendingApprovalPage = () => {
       )}
 
       {activeTab === "adjustment" &&
-        renderAdjustmentTable(filteredAdjustmentData, "Uploads")}
+        renderAdjustmentTable(filteredAdjustmentData, "uploads")}
       {activeTab === "payment" &&
-        renderTable(filteredPaymentData, "Uploads", paymentHeaders)}
+        renderTable(filteredPaymentData, "uploads", paymentHeaders)}
       {activeTab === "doctor" && renderTable(doctorMappingData, "DoctorMaster")}
       {activeTab === "discount" &&
         renderTable(specialDiscountData, "specialDiscountMaster")}
