@@ -62,7 +62,12 @@ const PaymentManagement = () => {
     const fetchData = async () => {
       const snap = await getDocs(collection(db, 'uploads'));
       const rows = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
+        .map(d => ({ 
+          id: d.id, 
+          ...d.data(),
+          // Keep paidAmount as is - don't reset when rejected
+          // approvedPaymentAmount field now tracks approved payments separately
+        }))
         .filter(d => d.processedStatus === 'matched');
   
       let totalRecords = rows.length;
@@ -338,11 +343,15 @@ const PaymentManagement = () => {
         return;
       }
 
+      const paymentRemark = remarks[doc.id] ?? doc.paymentRemarks ?? '';
+
       batch.update(docRef(db, 'uploads', doc.id), {
         PRO: rowPros[doc.id] || doc.PRO || null,
         paidAmount: existingPaid + amountPaid,
+        paymentRemarks: paymentRemark,
         'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
         'paid approved': amountPaid > 0 ? false : null,
+        rejected: amountPaid > 0 ? false : doc.rejected,
         allocatedByUserName: currentUserInfo.name,
         allocatedByUserUid: currentUserInfo.uid,
       });
@@ -369,12 +378,15 @@ const PaymentManagement = () => {
     const newData = data.map(doc => {
       if (updatedDocIds.includes(doc.id)) {
         const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
+        const paymentRemark = remarks[doc.id] ?? doc.paymentRemarks ?? '';
         return {
           ...doc,
           PRO: rowPros[doc.id] || doc.PRO || null,
           paidAmount: (doc.paidAmount || 0) + amountPaid,
+          paymentRemarks: paymentRemark,
           'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
           'paid approved': amountPaid > 0 ? false : null,
+          rejected: amountPaid > 0 ? false : doc.rejected,
         };
       }
       return doc;
@@ -403,10 +415,13 @@ const PaymentManagement = () => {
   
     const proName = rowPros[doc.id];
     const paymentRemark = remarks[doc.id] ?? doc.paymentRemarks ?? '';
+    
+    // If this was a rejected payment and now has a new amount, remove rejected status
+    const wasRejected = doc.rejected === true;
   
-    const balanceAmount = Math.floor(
-      difference - (doc['paid approved'] === true ? Number(doc.paidAmount || 0) : 0)
-    );
+    // 🔴 FIX: Balance should subtract BOTH approved and pending payments
+    const approvedAmount = Number(doc.approvedPaymentAmount || 0);
+    const balanceAmount = Math.floor(difference - approvedAmount - Number(doc.paidAmount || 0));
   
     if (balanceAmount <= 0) {
       alert('Cannot save: Balance Amount must be greater than 0');
@@ -418,8 +433,12 @@ const PaymentManagement = () => {
       return;
     }
   
-    if (amountPaid > balanceAmount) {
-      alert(`Paid Amount (${amountPaid}) cannot exceed Balance Amount (${balanceAmount})`);
+    if (enteredAmount > balanceAmount) {
+      alert(`Entered Amount (${enteredAmount}) cannot exceed Balance Amount (${balanceAmount})`);
+      return;
+    }
+    if(amountPaid>difference){
+      alert(`Total Paid Amount (${amountPaid}) cannot exceed Total Payable Amount (${difference})`);
       return;
     }
   
@@ -427,9 +446,10 @@ const PaymentManagement = () => {
       await updateDoc(docRef(db, 'uploads', doc.id), {
         PRO: proName,
         paidAmount: amountPaid,
-        paymentRemarks: paymentRemark, // ✅ added
+        paymentRemarks: paymentRemark,
         'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
         'paid approved': amountPaid > 0 ? false : null,
+        rejected: wasRejected && amountPaid > 0 ? false : (amountPaid > 0 ? false : doc.rejected), // Combined rejected status logic
         allocatedByUserName: currentUserInfo.name,
         allocatedByUserUid: currentUserInfo.uid,
       });
@@ -448,6 +468,16 @@ const PaymentManagement = () => {
             : d
         )
       );
+  
+      // Clear the entered amount but keep the PRO selection
+      setEditing(prev => {
+        const newEditing = { ...prev };
+        delete newEditing[`amountPaid_${doc.id}`];
+        return newEditing;
+      });
+      
+      // Don't clear rowPros - keep the PRO selection
+      // setRowPros(prev => { ... }) - REMOVED
   
       setChangesPending(true);
       setDownloadReady(true);
@@ -472,7 +502,7 @@ const PaymentManagement = () => {
       alert('Error saving row');
     }
   };
-  
+
 
   const filterData = () => {
     return data
@@ -682,7 +712,9 @@ const doctorFilteredData = useMemo(() => {
       .reduce((acc, doc) => {
         let diff = doc.approved ? Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)
                                 : Number(doc.sDisPayable || 0);
-        if (doc['paid approved']) diff -= Number(doc.paidAmount || 0);
+        // 🔴 FIX: Subtract both approved and pending payments
+        diff -= Number(doc.approvedPaymentAmount || 0);
+        diff -= Number(doc.paidAmount || 0);
         return acc + Math.floor(Math.max(diff, 0));
       }, 0);
   }, [dateFilteredData, excludedRows]);
@@ -693,7 +725,9 @@ const doctorFilteredData = useMemo(() => {
       .reduce((acc, doc) => {
         let diff = doc.approved ? Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)
                                 : Number(doc.sDisPayable || 0);
-        if (doc['paid approved']) diff -= Number(doc.paidAmount || 0);
+        // 🔴 FIX: Subtract both approved and pending payments
+        diff -= Number(doc.approvedPaymentAmount || 0);
+        diff -= Number(doc.paidAmount || 0);
         return acc + Math.floor(Math.max(diff, 0));
       }, 0);
   }, [proFilteredData, excludedRows]);
@@ -705,7 +739,9 @@ const doctorFilteredData = useMemo(() => {
       .reduce((acc, doc) => {
         let diff = doc.approved ? Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)
                                 : Number(doc.sDisPayable || 0);
-        if (doc['paid approved']) diff -= Number(doc.paidAmount || 0);
+        // 🔴 FIX: Subtract both approved and pending payments
+        diff -= Number(doc.approvedPaymentAmount || 0);
+        diff -= Number(doc.paidAmount || 0);
         return acc + Math.floor(Math.max(diff, 0));
       }, 0);
   }, [doctorFilteredData, proTotalPayable, excludedRows]);
@@ -885,13 +921,18 @@ const doctorFilteredData = useMemo(() => {
                     : '';
                   
                   let rowBgColor = '';
+                  if(doc['rejected']==true){
+                    rowBgColor = 'bg-red-50 hover:bg-red-100';
+                  }
+                  else{
                   if (doc['paid approved'] === true) {
                     rowBgColor = 'bg-green-50 hover:bg-green-100';
-                  } else if (doc['paid amount added at']) {
+                  } else if (doc['paid approved'] === false) {
                     rowBgColor = 'bg-yellow-50 hover:bg-yellow-100';
                   } else {
                     rowBgColor = index % 2 === 0 ? 'bg-white hover:bg-gray-50' : 'bg-gray-50/50 hover:bg-gray-100';
                   }
+                }
   
                   return (
                     <tr key={doc.id} className={`transition-colors duration-150 ${rowBgColor}`}>
@@ -948,7 +989,7 @@ const doctorFilteredData = useMemo(() => {
                         ₹{Math.round(difference).toLocaleString()}
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right font-medium">
-                        ₹{Math.floor(difference - (doc['paid approved'] === true ? Number(doc.paidAmount || 0) : 0)).toLocaleString()}
+                        ₹{Math.floor(difference - Number(doc.approvedPaymentAmount || 0) - Number(doc.paidAmount || 0)).toLocaleString()}
                       </td>
                       <td className="px-4 py-3 border-r border-gray-200">
                         <div className="bg-gray-50 rounded-lg p-3 space-y-2">
@@ -1001,12 +1042,14 @@ const doctorFilteredData = useMemo(() => {
 
 
                       <td className="px-4 py-3 text-center">
-                        <button
-                          onClick={() => handleSaveSingleRow(doc)}
-                          className="inline-flex items-center px-3 py-2 border border-transparent text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 shadow-sm transition-colors duration-200"
-                        >
-                          Save
-                        </button>
+                        <div className="flex items-center gap-2 justify-center">
+                          <button
+                            onClick={() => handleSaveSingleRow(doc)}
+                            className="inline-flex items-center px-3 py-2 border border-transparent text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 shadow-sm transition-colors duration-200"
+                          >
+                            Save
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

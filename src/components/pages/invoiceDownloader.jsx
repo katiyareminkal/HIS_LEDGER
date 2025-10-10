@@ -19,7 +19,10 @@ export const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
   const infoFields = [
     ['Doctor Name:', doctorNameFromTable],
     ['PRO:', invoiceMeta?.PRO || savedDocs?.[0]?.PRO || '-'],
-    ["Today's Date:", date],
+    ["Confirmation Date:", date],
+    ['Amount Paid:', savedDocs.reduce((sum, doc) => sum + (doc['paidAmount'] || 0), 0)],
+    ['Payment Approved By:', savedDocs?.[0]?.['paidapprovedbyname'] || '-'],
+    ['Payment Approved At:', savedDocs?.[0]?.['paid approved at']?.toDate?.().toLocaleString() || '-'],
   ];
 
   docPDF.setFillColor(...lightGray);
@@ -35,7 +38,7 @@ export const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
     docPDF.setFont('helvetica', 'bold');
     docPDF.text(label, 14, currentY);
     docPDF.setFont('helvetica', 'normal');
-    docPDF.text(String(value), 50, currentY);
+    docPDF.text(String(value), 80, currentY);
     currentY += 6;
   });
 

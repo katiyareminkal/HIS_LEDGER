@@ -65,8 +65,15 @@ const [selectedDocForDownload, setSelectedDocForDownload] = useState(null);
         id: docSnap.id,
         ...docSnap.data()
       }))
-      .filter(doc => doc.paymentConfirmed !== true); // only false or undefined
+      .filter(doc => {
+        // Only show records that:
+        // 1. Have not been confirmed yet
+        // 2. Have an approved payment amount > 0
+        return doc.paymentConfirmed !== true && 
+               Number(doc.approvedPaymentAmount || 0) > 0;
+      });
 
+    console.log('Fetched approved payments:', rows.length, rows);
     setData(rows);
   } catch (error) {
     console.error('Error fetching matched payments:', error);
@@ -184,7 +191,8 @@ const groupedData = useMemo(() => {
     group.payable += row['sDisPayable'] || 0;
     group.adjustment += row['userSDis'] || 0;
     group.actualPayment += (row['userSDis'] ?? 0) + (row['sDisPayable'] ?? 0);
-    group.paidAmount += row['paidAmount'] || 0;
+    // 🔴 Use approvedPaymentAmount instead of paidAmount for confirmed payments
+    group.paidAmount += row['approvedPaymentAmount'] || 0;
   }
 
   return Array.from(map.values());

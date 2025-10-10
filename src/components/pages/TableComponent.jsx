@@ -767,7 +767,7 @@ const TableComponent = ({
                       styles={selectStyles}
                       menuPortalTarget={document.body}
                       options={doctorMasterList.map((doctor) => ({
-                        label: doctor["DR.NAME  "],
+                        label: doctor["DR.NAME"],
                         value: doctor.UniqueId,
                       }))}
                       value={
