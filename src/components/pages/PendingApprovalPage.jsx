@@ -95,7 +95,10 @@ const PendingApprovalPage = () => {
         );
 
         setPaymentApprovalData(
-          matched.filter((item) => item["paid approved"] === false)
+          matched.filter((item) => 
+            item["paid approved"] === false && 
+            item.rejected !== true
+          )
         );
 
         const doctorSnap = await getDocs(
@@ -171,7 +174,10 @@ const PendingApprovalPage = () => {
 
         // Payment approval data
         setPaymentApprovalData(
-          matched.filter((item) => item["paid approved"] === false)
+          matched.filter((item) => 
+            item["paid approved"] === false && 
+            item.rejected !== true
+          )
         );
 
         // 🔹 Rejected data
@@ -342,10 +348,17 @@ const PendingApprovalPage = () => {
           alert("No valid payment amount to approve");
           return;
         }
+        
+        // Track approved payment separately from pending payments
+        const currentApprovedAmount = Number(docData.approvedPaymentAmount || 0);
+        const pendingPaymentAmount = Number(docData.paidAmount || 0);
+        
         updateData["paid approved"] = true;
         updateData["paid approved at"] = serverTimestamp();
         updateData.paidapprovedbyname = currentUserInfo?.name || "Unknown";
         updateData.paidapprovedbyuid = currentUserInfo?.uid || "Unknown";
+        updateData.approvedPaymentAmount = currentApprovedAmount + pendingPaymentAmount;
+        updateData.paidAmount = 0; // Reset pending payment to 0 after approval
       }
 
       if (isRef) {
@@ -409,7 +422,7 @@ const PendingApprovalPage = () => {
           prev.filter((item) => item.id !== docId)
         );
       } else if (isDiscount) {
-        setSpecialDiscountMaster((prev) =>
+        setSpecialDiscountData((prev) =>
           prev.filter((item) => item.id !== docId)
         );
       } else if (isPro) {
@@ -429,6 +442,11 @@ const PendingApprovalPage = () => {
   };
 
   const handleReject = async (collectionName, docId) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to reject this record?"
+    );
+    if (!confirmed) return;
+
     try {
       console.log("handleReject called:", { collectionName, docId, activeTab });
 
@@ -477,11 +495,30 @@ const PendingApprovalPage = () => {
           alert("This payment is already rejected");
           return;
         }
-        updateData["paid approved"] = false;
+        
+        // 🔴 NEW FIX: Use approvedPaymentAmount to preserve approved payments
+        const currentPendingPayment = Number(docData.paidAmount || 0);
+        const approvedPaymentAmount = Number(docData.approvedPaymentAmount || 0);
+        
+        console.log("Payment rejection details:", {
+          currentPendingPayment,
+          approvedPaymentAmount,
+          rejecting: currentPendingPayment,
+        });
+        
+        // 🔴 FIX: Reset pending payment to 0, keep approved amount intact
+        updateData.paidAmount = 0; // Clear pending payment
+        updateData.approvedPaymentAmount = approvedPaymentAmount; // Preserve approved
+        updateData["paid approved"] = approvedPaymentAmount > 0 ? true : false;
         updateData.rejected = true;
+        updateData.rejectedAmount = currentPendingPayment;
         updateData["rejected at"] = serverTimestamp();
         updateData.rejectedbyname = currentUserInfo?.name || "Unknown";
         updateData.rejectedbyuid = currentUserInfo?.uid || "Unknown";
+        
+        if (remarks[docId]) {
+          updateData.rejectionRemarks = remarks[docId];
+        }
       }
 
       if (isRef) {
@@ -494,7 +531,9 @@ const PendingApprovalPage = () => {
         deleteFields["Referring Doctor_new"] = deleteField();
         deleteFields.processedStatus = deleteField();
         updateData.rejected = true;
-        updateData.rejectedAt = serverTimestamp();
+        updateData.rejectionTimestamp = serverTimestamp();
+        updateData.rejectedbyname = currentUserInfo?.name || "Unknown";
+        updateData.rejectedbyuid = currentUserInfo?.uid || "Unknown";
       }
 
       if (isDoctor || isDiscount || isPro) {
@@ -511,7 +550,9 @@ const PendingApprovalPage = () => {
           return;
         }
         updateData.rejected = true;
-        updateData.rejectedAt = serverTimestamp();
+        updateData.rejectionTimestamp = serverTimestamp();
+        updateData.rejectedbyname = currentUserInfo?.name || "Unknown";
+        updateData.rejectedbyuid = currentUserInfo?.uid || "Unknown";
       }
 
       updateData.require_approval = false;
@@ -532,25 +573,27 @@ const PendingApprovalPage = () => {
       });
 
       console.log("Document rejected successfully:", docId);
-
-      // Remove from local state (same as approve)
-      {
-        /*if (isAdjustment) {
-      setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isPayment) {
-      setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isDoctor) {
-      setDoctorMappingData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isDiscount) {
-      setSpecialDiscountMaster((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isPro) {
-      setProUpdateData((prev) => prev.filter((item) => item.id !== docId));
-    } else if (isRef) {
-      setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
-    }
-
-    setSelected((prev) => prev.filter((id) => id !== docId));*/
+      
+      // Update state based on active tab
+      if (isAdjustment) {
+        const rejectedItem = adjustmentData.find((item) => item.id === docId);
+        setAdjustmentData((prev) => prev.filter((item) => item.id !== docId));
+        if (rejectedItem) {
+          setRejectedData((prev) => [...prev, { ...rejectedItem, rejected: true }]);
+        }
+      } else if (isPayment) {
+        setPaymentApprovalData((prev) => prev.filter((item) => item.id !== docId));
+      } else if (isDoctor) {
+        setDoctorMappingData((prev) => prev.filter((item) => item.id !== docId));
+      } else if (isDiscount) {
+        setSpecialDiscountData((prev) => prev.filter((item) => item.id !== docId));
+      } else if (isPro) {
+        setProUpdateData((prev) => prev.filter((item) => item.id !== docId));
+      } else if (isRef) {
+        setReferringDoctorUpdateData((prev) => prev.filter((item) => item.id !== docId));
       }
+      
+      setSelected((prev) => prev.filter((id) => id !== docId));
       alert("❌ Rejected successfully");
     } catch (err) {
       console.error("Rejection failed:", err.message, err.code);
@@ -601,10 +644,16 @@ const PendingApprovalPage = () => {
 
       if (activeTab === "payment") {
         if (row.paidAmount > 0) {
+          // Track approved payment separately from pending payments
+          const currentApprovedAmount = Number(row.approvedPaymentAmount || 0);
+          const pendingPaymentAmount = Number(row.paidAmount || 0);
+          
           updateData["paid approved"] = true;
           updateData["paid approved at"] = serverTimestamp();
           updateData.paidapprovedbyname = currentUserInfo?.name || "";
           updateData.paidapprovedbyuid = currentUserInfo?.uid || "";
+          updateData.approvedPaymentAmount = currentApprovedAmount + pendingPaymentAmount;
+          updateData.paidAmount = 0; // Reset pending payment to 0 after approval
           updateData.require_approval = false;
         }
       }
@@ -682,6 +731,180 @@ const PendingApprovalPage = () => {
     }
   };
 
+  const handleRejectSelected = async () => {
+    if (selected.length === 0) {
+      alert("No items selected");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to reject ${selected.length} selected records?`
+    );
+    if (!confirmed) return;
+
+    const batch = writeBatch(db);
+    let dataToProcess = [];
+    let collectionName = "uploads";
+
+    if (activeTab === "adjustment") {
+      dataToProcess = filteredAdjustmentData;
+    } else if (activeTab === "payment") {
+      dataToProcess = filteredPaymentData;
+    } else {
+      alert("Reject selected is only available for adjustment and payment tabs");
+      return;
+    }
+
+    const updatedIds = [];
+
+    for (const id of selected) {
+      const row = dataToProcess.find((item) => item.id === id);
+      if (!row) continue;
+
+      const docRef = doc(db, collectionName, row.id);
+      const updateData = {
+        rejected: true,
+        rejectionTimestamp: serverTimestamp(),
+        rejectedbyname: currentUserInfo?.name || "Unknown",
+        rejectedbyuid: currentUserInfo?.uid || "Unknown"
+      };
+
+      if (activeTab === "adjustment") {
+        updateData.approved = false;
+        if (remarks[row.id]) {
+          updateData.rejectionRemarks = remarks[row.id];
+        }
+      }
+
+      if (activeTab === "payment") {
+        // 🔴 NEW FIX: Use approvedPaymentAmount to preserve approved payments
+        const currentPendingPayment = Number(row.paidAmount || 0);
+        const approvedPaymentAmount = Number(row.approvedPaymentAmount || 0);
+        
+        updateData.paidAmount = 0;
+        updateData.approvedPaymentAmount = approvedPaymentAmount;
+        updateData["paid approved"] = approvedPaymentAmount > 0 ? true : false;
+        updateData.rejectedAmount = currentPendingPayment;
+        
+        if (remarks[row.id]) {
+          updateData.rejectionRemarks = remarks[row.id];
+        }
+      }
+
+      batch.update(docRef, updateData);
+      updatedIds.push(row.id);
+    }
+
+    if (updatedIds.length === 0) {
+      alert("No entries to reject");
+      return;
+    }
+
+    try {
+      await batch.commit();
+
+      if (activeTab === "adjustment") {
+        setAdjustmentData(prev => prev.filter(row => !updatedIds.includes(row.id)));
+        // Add to rejected data
+        const rejectedItems = adjustmentData
+          .filter(item => updatedIds.includes(item.id))
+          .map(item => ({ ...item, rejected: true }));
+        setRejectedData(prev => [...prev, ...rejectedItems]);
+      } else if (activeTab === "payment") {
+        setPaymentApprovalData(prev => prev.filter(row => !updatedIds.includes(row.id)));
+      }
+
+      setSelected([]);
+      alert(`❌ Rejected ${updatedIds.length} entries`);
+    } catch (err) {
+      console.error("Batch rejection failed:", err);
+      alert("❌ Error rejecting entries");
+    }
+  };
+
+  const handleRejectAll = async () => {
+    let dataToReject = [];
+    
+    if (activeTab === "adjustment") {
+      dataToReject = filteredAdjustmentData;
+    } else if (activeTab === "payment") {
+      dataToReject = filteredPaymentData;
+    } else {
+      alert("Reject all is only available for adjustment and payment tabs");
+      return;
+    }
+
+    if (dataToReject.length === 0) {
+      alert("No entries to reject");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to reject all ${dataToReject.length} entries?`
+    );
+    if (!confirmed) return;
+
+    const batch = writeBatch(db);
+    const updatedIds = [];
+
+    for (const row of dataToReject) {
+      const docRef = doc(db, "uploads", row.id);
+      const updateData = {
+        rejected: true,
+        rejectionTimestamp: serverTimestamp(),
+        rejectedbyname: currentUserInfo?.name || "Unknown",
+        rejectedbyuid: currentUserInfo?.uid || "Unknown"
+      };
+
+      if (activeTab === "adjustment") {
+        updateData.approved = false;
+        if (remarks[row.id]) {
+          updateData.rejectionRemarks = remarks[row.id];
+        }
+      }
+
+      if (activeTab === "payment") {
+        // 🔴 NEW FIX: Use approvedPaymentAmount to preserve approved payments
+        const currentPendingPayment = Number(row.paidAmount || 0);
+        const approvedPaymentAmount = Number(row.approvedPaymentAmount || 0);
+        
+        updateData.paidAmount = 0;
+        updateData.approvedPaymentAmount = approvedPaymentAmount;
+        updateData["paid approved"] = approvedPaymentAmount > 0 ? true : false;
+        updateData.rejectedAmount = currentPendingPayment;
+        
+        if (remarks[row.id]) {
+          updateData.rejectionRemarks = remarks[row.id];
+        }
+      }
+
+      batch.update(docRef, updateData);
+      updatedIds.push(row.id);
+    }
+
+    try {
+      await batch.commit();
+
+      if (activeTab === "adjustment") {
+        // Add to rejected data first
+        const rejectedItems = adjustmentData
+          .filter(item => updatedIds.includes(item.id))
+          .map(item => ({ ...item, rejected: true }));
+        setRejectedData(prev => [...prev, ...rejectedItems]);
+        // Then remove from adjustment data
+        setAdjustmentData([]);
+      } else if (activeTab === "payment") {
+        setPaymentApprovalData([]);
+      }
+
+      setSelected([]);
+      alert(`❌ Rejected all ${updatedIds.length} entries`);
+    } catch (err) {
+      console.error("Batch rejection failed:", err);
+      alert("❌ Error rejecting entries");
+    }
+  };
+
   const handleApproveSelected = async () => {
     if (selected.length === 0) {
       alert("No items selected");
@@ -733,10 +956,16 @@ const PendingApprovalPage = () => {
 
       if (activeTab === "payment") {
         if (row.paidAmount > 0) {
+          // Track approved payment separately from pending payments
+          const currentApprovedAmount = Number(row.approvedPaymentAmount || 0);
+          const pendingPaymentAmount = Number(row.paidAmount || 0);
+          
           updateData["paid approved"] = true;
           updateData["paid approved at"] = serverTimestamp();
           updateData.paidapprovedbyname = currentUserInfo?.name || "";
           updateData.paidapprovedbyuid = currentUserInfo?.uid || "";
+          updateData.approvedPaymentAmount = currentApprovedAmount + pendingPaymentAmount;
+          updateData.paidAmount = 0; // Reset pending payment to 0 after approval
           updateData.require_approval = false;
         }
       }
@@ -959,7 +1188,7 @@ const PendingApprovalPage = () => {
       { label: "Visit Date Time", key: "Visit Date Time" },
       { label: "Patient Name", key: "Patient Name" },
       { label: "Referring Doctor", key: "Referring Doctor" },
-      { label: "INCENTIVE_GROUP", key: "INCENTIVE_GROUP" },
+      { label: "Incentive Group", key: "INCENTIVE_GROUP" },
       { label: "Total Price", key: "Total Price" },
       { label: "Total Discount Amount", key: "Total Discount Amount" },
       { label: "Total Net Price", key: "Total Net Price" },
@@ -967,7 +1196,7 @@ const PendingApprovalPage = () => {
       { label: "S Discount Master", key: "discountPrice" },
       { label: "Payable Amount", key: "sDisPayable" },
       { label: "Adjustment", key: "userSDis" },
-      { label: "isRejected", key: "rejected" },
+      { label: "Rejected", key: "rejected" },
       { label: "Adjustment Remark", key: "adjustmentRemarks" },
       { label: "Rejection At", key: "rejectionTimestamp" },
       { label: "Rejected By", key: "rejectedbyname" },
@@ -989,18 +1218,6 @@ const PendingApprovalPage = () => {
       <div className="space-y-4">
         {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">All Dates</option>
-              {uniqueDates.map((date) => (
-                <option key={date} value={date}>
-                  {date}
-                </option>
-              ))}
-            </select>
 
             {/* Select Date */}
             <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
@@ -1148,13 +1365,14 @@ const PendingApprovalPage = () => {
     { label: "Visit Date Time", key: "Visit Date Time" },
     { label: "Patient Name", key: "Patient Name" },
     { label: "Referring Doctor", key: "Referring Doctor" },
-    { label: "INCENTIVE_GROUP", key: "INCENTIVE_GROUP" },
+    { label: "Incentive Group", key: "INCENTIVE_GROUP" },
     { label: "PRO", key: "PRO" },
     { label: "Total Price", key: "Total Price" },
     { label: "Total Discount Amount", key: "Total Discount Amount" },
     { label: "Total Net Price", key: "Total Net Price" },
-    { label: "paidAmount", key: "paidAmount" },
+    { label: "Paid Amount", key: "paidAmount" },
     { label: "Payable Amount", key: "sDisPayable" },
+    { label: "Payment Remarks", key: "paymentRemarks" },
   ];
 
   const TabButton = ({ tab, label, count }) => (
@@ -1180,22 +1398,15 @@ const PendingApprovalPage = () => {
     const headers = customHeaders || Object.keys(data[0] || {});
     const uniqueDates = getUniqueDates(data);
 
+    const selectedDate = dateFilter
+      ? parse(dateFilter, "dd/MM/yyyy", new Date())
+      : null;
+  
     return (
       <div className="space-y-4">
-        {(activeTab === "adjustment" || activeTab === "payment") && (
+       {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">All Payment Dates</option>
-              {uniqueDates.map((date) => (
-                <option key={date} value={date}>
-                  {date}
-                </option>
-              ))}
-            </select>
+
             {/* Select Date */}
             <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
               <input
@@ -1216,6 +1427,7 @@ const PendingApprovalPage = () => {
             </div>
           </div>
         )}
+  
         <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
           <table className="min-w-full border-separate border-spacing-0">
             <thead className="bg-gray-200 sticky top-0 shadow-sm z-10">
@@ -1227,31 +1439,32 @@ const PendingApprovalPage = () => {
                     onChange={() => handleSelectAll(data)}
                   />
                 </th>
-                {headers.map((header, index) => (
-                  <th
-                    key={header.label || header}
-                    className={`border border-gray-300 px-4 py-2 text-left font-semibold text-gray-700 min-w-[140px] whitespace-nowrap`}
-                  >
-                    <div className="flex items-center gap-2">
-                      {header.label || header}
-                      {(header.key === "Visit Date Time" ||
-                        header === "Visit Date Time") && (
-                        <Calendar1Icon className="h-4 w-4 text-gray-500" />
-                      )}
-                    </div>
-                  </th>
-                ))}
-                <th className="border border-gray-300 px-4 py-2 text-left font-semibold text-gray-700 rounded-tr-lg">
+                {headers.map((header, index) => {
+                  const key = header.key || header;
+                  const isNewColumn = key.endsWith('_new');
+                  return (
+                    <th
+                      key={key}
+                      className={`border border-gray-300 px-4 py-2 text-left font-semibold min-w-[140px] whitespace-nowrap ${
+                        isNewColumn
+                          ? 'bg-yellow-100 text-yellow-900'
+                          : 'text-gray-700 bg-gray-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {header.label || header}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="border border-gray-300 px-4 py-2 text-left font-semibold rounded-tr-lg">
                   Action
                 </th>
               </tr>
             </thead>
             <tbody>
               {data.map((item, idx) => (
-                <tr
-                  key={item.id || idx}
-                  className="hover:bg-gray-50 transition"
-                >
+                <tr key={item.id || idx} className="hover:bg-gray-50 transition">
                   <td className="border border-gray-200 px-4 py-2">
                     <input
                       type="checkbox"
@@ -1261,31 +1474,41 @@ const PendingApprovalPage = () => {
                   </td>
                   {headers.map((header) => {
                     const key = header.key || header;
-                    let value = item[key] || "";
+                    let value = item[key] ?? '';
+                    const isNewColumn = key.endsWith('_new');
                     if (
-                      (header.label === "Visit Date Time" ||
-                        key === "Visit Date Time") &&
+                      key === "Visit Date Time" &&
                       typeof value === "number"
                     ) {
                       value = excelDateToString(value, true);
                     }
+  
                     return (
                       <td
                         key={key}
-                        className="border border-gray-200 px-4 py-2 whitespace-nowrap text-gray-800"
+                        className={`border border-gray-200 px-4 py-2 whitespace-nowrap ${
+                          isNewColumn ? 'bg-yellow-50 text-yellow-800 font-medium' : 'text-gray-800'
+                        }`}
                       >
                         {String(value)}
                       </td>
                     );
                   })}
-
                   <td className="border border-gray-200 px-4 py-2">
-                    <button
-                      className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
-                      onClick={() => handleApprove(collectionName, item.id)}
-                    >
-                      Approve
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+                        onClick={() => handleApprove(collectionName, item.id)}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        className="bg-red-600 text-white text-xs px-3 py-1 rounded hover:bg-red-700 transition"
+                        onClick={() => handleReject(collectionName, item.id)}
+                      >
+                        Reject
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1295,6 +1518,7 @@ const PendingApprovalPage = () => {
       </div>
     );
   };
+  
 
   if (loading) return <div className="p-6">Loading...</div>;
 
@@ -1387,13 +1611,25 @@ const PendingApprovalPage = () => {
           >
             ✅ Approve All
           </button>
+          <button
+            onClick={handleRejectSelected}
+            className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded"
+          >
+            ❌ Reject Selected ({selected.length})
+          </button>
+          <button
+            onClick={handleRejectAll}
+            className="bg-red-800 hover:bg-red-900 text-white px-4 py-2 rounded"
+          >
+            ❌ Reject All
+          </button>
         </div>
       )}
 
       {activeTab === "adjustment" &&
-        renderAdjustmentTable(filteredAdjustmentData, "Uploads")}
+        renderAdjustmentTable(filteredAdjustmentData, "uploads")}
       {activeTab === "payment" &&
-        renderTable(filteredPaymentData, "Uploads", paymentHeaders)}
+        renderTable(filteredPaymentData, "uploads", paymentHeaders)}
       {activeTab === "doctor" && renderTable(doctorMappingData, "DoctorMaster")}
       {activeTab === "discount" &&
         renderTable(specialDiscountData, "specialDiscountMaster")}
