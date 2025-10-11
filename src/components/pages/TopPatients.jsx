@@ -29,7 +29,7 @@ allData.forEach((d) => {
   if (Number(d["Balance Amount"]) !== 0) return;
 
   const name = d["Patient Name"] || d["Visit ID"];
-  const amount = Number(d["Total Payment Received"] || 0);
+  const amount = Number(d["Net"] || 0);
 
   if (!paidMap[name]) {
     paidMap[name] = 0;
@@ -97,7 +97,7 @@ const outstanding = Object.entries(doctorOutstandingMap)
       if (d["paid approved"] !== true) return;
 
       const doctor = d["Doctor"] || "Unknown";
-      const paidAmount = Number(d["paidAmount"] || 0);
+      const paidAmount = Number(d["approvedPaymentAmount"] || 0);
 
       if (!doctorMap[doctor]) doctorMap[doctor] = 0;
       doctorMap[doctor] += paidAmount;
