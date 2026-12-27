@@ -464,31 +464,32 @@ export default function ProductLandingPage() {
         </div>
       </header>
 
-      {/* Hero Section (Flat, zero gradients) */}
+      {/* Hero Section — Balanced 2-Column with Compact Screenshot Preview */}
       <section className="bg-slate-900 text-white border-b-4 border-teal-600">
-        <div className="max-w-7xl mx-auto px-5 md:px-8 pt-14 pb-16 space-y-10">
-          <div className="max-w-3xl space-y-5">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-teal-400 text-xs font-semibold">
-              <Building2 className="h-3.5 w-3.5" /> New Product &bull; {DEMO_BRAND.websiteLabel}
+        <div className="max-w-7xl mx-auto px-5 md:px-8 py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
+          {/* Left Copy Column */}
+          <div className="lg:col-span-5 space-y-5">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-teal-400 text-[11px] font-bold uppercase tracking-wider">
+              <Building2 className="h-3.5 w-3.5" /> {DEMO_BRAND.company} &bull; {DEMO_BRAND.websiteLabel}
             </span>
 
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-              Run Your Entire Hospital &amp; Partner Payouts From One Fast Platform.
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-[1.15]">
+              One Fast Platform for Hospital Ops &amp; Partner Payouts.
             </h1>
 
-            <p className="text-base text-slate-300 leading-relaxed">
-              <strong className="text-white">CareFlow HIS</strong> automates OPD, IPD, ER, E-Prescriptions, Lab, Pharmacy, Billing, and Insurance.{' '}
-              <strong className="text-indigo-300">MedLedger</strong> handles referral settlements, PRO/RMP tracking, bank payout sheets, and doctor statements — strictly for Super Admins.
+            <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed">
+              <strong className="text-white">CareFlow HIS</strong> connects OPD, IPD, ER, E-Rx, Lab, Pharmacy, Billing &amp; Insurance.{' '}
+              <strong className="text-indigo-300">MedLedger</strong> automates referral payouts, PRO/RMP tracking &amp; bank sheets — strictly for Super Admins.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setLeadSaved(false);
                   setShowDemoModal(true);
                 }}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold transition"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold transition"
               >
                 Request Live Demo <ArrowRight className="h-4 w-4" />
               </button>
@@ -496,22 +497,30 @@ export default function ProductLandingPage() {
                 href={getWhatsAppUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-bold transition"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs sm:text-sm font-bold transition"
               >
-                <MessageCircle className="h-4 w-4 text-emerald-600" /> Book 15-Min Walkthrough
+                <MessageCircle className="h-4 w-4 text-emerald-600" /> Book 15-Min Call
               </a>
+            </div>
+
+            <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-[11px] text-slate-400">
+              {['Zero manual Excel work', 'Role-gated logins', 'Print-ready PDFs'].map((t) => (
+                <span key={t} className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-teal-400" /> {t}
+                </span>
+              ))}
             </div>
           </div>
 
-          {/* Interactive Screenshot Showcase */}
-          <div id="screenshots" className="space-y-4">
-            <div className="flex flex-wrap gap-2">
+          {/* Right Compact Interactive Screenshot Column */}
+          <div id="screenshots" className="lg:col-span-7 space-y-3">
+            <div className="flex flex-wrap gap-1.5 justify-start lg:justify-end">
               {SHOWCASE_TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setActiveShowcase(t.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition border ${
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition border ${
                     activeShowcase === t.id
                       ? t.id === 'medledger'
                         ? 'bg-indigo-600 text-white border-indigo-600'
@@ -524,11 +533,51 @@ export default function ProductLandingPage() {
               ))}
             </div>
 
-            {activeShowcase === 'his' && <HisDashboardPreview />}
-            {activeShowcase === 'rx' && <RxAutoFetchPreview />}
-            {activeShowcase === 'billing' && <BillingPreview />}
-            {activeShowcase === 'medledger' && <MedLedgerPreview />}
+            <div className="max-w-full overflow-hidden">
+              {activeShowcase === 'his' && <HisDashboardPreview />}
+              {activeShowcase === 'rx' && <RxAutoFetchPreview />}
+              {activeShowcase === 'billing' && <BillingPreview />}
+              {activeShowcase === 'medledger' && <MedLedgerPreview />}
+            </div>
           </div>
+        </div>
+      </section>
+
+      {/* Compact Trust & Metric Bar */}
+      <section className="bg-white border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-5 md:px-8 py-6 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+          {[
+            { val: '12+', label: 'Connected HIS Modules' },
+            { val: 'Auto-Sync', label: 'CareFlow → MedLedger' },
+            { val: '3-Step', label: 'Payout Approval Control' },
+            { val: 'India-Ready', label: '₹ • UPI • NEFT • TPA' },
+          ].map((m) => (
+            <div key={m.label}>
+              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">{m.val}</div>
+              <div className="text-[11px] font-semibold text-slate-500 mt-0.5">{m.label}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 3-Step How It Works */}
+      <section className="max-w-7xl mx-auto px-5 md:px-8 pt-14 pb-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            { step: '01', title: 'Brand & Configure', desc: 'We load your hospital logo, rate card, Doctor/PRO/RMP masters, and department staff logins.' },
+            { step: '02', title: 'Run Connected Care', desc: 'Doctors write E-Rx → Lab & Pharmacy auto-queue → Billing auto-fetches orders → Print branded PDFs.' },
+            { step: '03', title: 'Settle Partners Safely', desc: 'Super Admins review auto-matched payouts in MedLedger, approve in 3 steps, and export bank sheets.' },
+          ].map((s) => (
+            <div key={s.step} className="bg-white rounded-2xl border border-slate-200 p-5 flex gap-4 items-start">
+              <span className="h-9 w-9 rounded-xl bg-slate-900 text-teal-400 text-xs font-extrabold flex items-center justify-center flex-shrink-0">
+                {s.step}
+              </span>
+              <div className="space-y-1">
+                <div className="text-sm font-bold text-slate-900">{s.title}</div>
+                <p className="text-xs text-slate-600 leading-relaxed">{s.desc}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
