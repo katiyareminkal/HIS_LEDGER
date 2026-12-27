@@ -68,6 +68,14 @@ const ReferenceTables = () => {
     return () => unsubscribe(); // Cleanup
   }, []);
 
+  const normalizedRole = String(userRole || "").trim().toLowerCase();
+  const isAdminOrSuper =
+    normalizedRole === "admin" ||
+    normalizedRole === "super admin" ||
+    normalizedRole === "superadmin";
+  const canUploadMasters = isAdminOrSuper || normalizedRole === "data mapper";
+  const canViewTables = isAdminOrSuper || normalizedRole === "accountant";
+
   const fixedSpecialDiscountColumns = [
     "Sr. No",
     "UniqueId",
@@ -84,6 +92,7 @@ const ReferenceTables = () => {
     "Group F (MAXIMUM S. DISCOUNT)",
     "Group NEL",
     "Exception",
+    "status",
   ];
 
   const fixedDoctorColumns = [
@@ -102,6 +111,14 @@ const ReferenceTables = () => {
     "CONFIRMATION",
     "VERIFIED",
     "TARGET INVESTIGATION",
+    "beneficiaryName",
+    "bankName",
+    "accountNumber",
+    "ifscCode",
+    "upiId",
+    "panNumber",
+    "tdsPct",
+    "status",
   ];
 
   {
@@ -113,7 +130,54 @@ const ReferenceTables = () => {
 ];*/
   }
 
+  const fixedProColumns = [
+    "UniqueId",
+    "name",
+    "phone",
+    "email",
+    "zone",
+    "targetAmount",
+    "status",
+    "uploadedAt",
+  ];
+
+  const fixedRmpColumns = [
+    "UniqueId",
+    "name",
+    "Location",
+    "PRO",
+    "phone",
+    "INCENTIVE GROUP",
+    "accountNumber",
+    "ifscCode",
+    "upiId",
+    "status",
+  ];
+
+  const fixedAssigningColumns = [
+    "assignId",
+    "name",
+    "department",
+    "qualification",
+    "phone",
+    "status",
+    "createdAt",
+  ];
+
   useEffect(() => {
+    const activeFixedOrder =
+      activeTab === "specialDiscount"
+        ? fixedSpecialDiscountColumns
+        : activeTab === "doctorMaster"
+        ? fixedDoctorColumns
+        : activeTab === "pro"
+        ? fixedProColumns
+        : activeTab === "rmp"
+        ? fixedRmpColumns
+        : activeTab === "assigningDoctor"
+        ? fixedAssigningColumns
+        : [];
+
     if (editableData?.length > 0) {
       const allKeys = new Set();
 
@@ -125,20 +189,13 @@ const ReferenceTables = () => {
         });
       });
 
-      const activeFixedOrder =
-        activeTab === "specialDiscount"
-          ? fixedSpecialDiscountColumns
-          : activeTab === "doctorMaster"
-          ? fixedDoctorColumns
-          : [];
-
       const dynamicKeys = Array.from(allKeys).filter(
         (key) => !activeFixedOrder.includes(key)
       );
 
-      const fullColumnOrder = [...activeFixedOrder, ...dynamicKeys];
-
-      setColumnKeys(fullColumnOrder);
+      setColumnKeys([...activeFixedOrder, ...dynamicKeys]);
+    } else {
+      setColumnKeys(activeFixedOrder);
     }
   }, [editableData, activeTab]);
 
@@ -683,7 +740,7 @@ const ReferenceTables = () => {
       a.click();
       document.body.removeChild(a);
     } catch (err) {
-      alert("Failed to download PRO file: " + err.message);
+      alert("Failed to download RMP file: " + err.message);
     }
   };
 
@@ -694,6 +751,7 @@ const ReferenceTables = () => {
         doctorMaster: "DoctorMaster",
         pro: "PRO",
         rmp: "RMP",
+        assigningDoctor: "assigningDoctor",
       };
       const collectionName = collectionMap[activeTab];
 
@@ -734,6 +792,7 @@ const ReferenceTables = () => {
       doctorMaster: "DoctorMaster",
       pro: "PRO",
       rmp: "RMP",
+      assigningDoctor: "assigningDoctor",
     };
   
     const collectionName = collectionMap[activeTab];
@@ -782,6 +841,7 @@ const ReferenceTables = () => {
       doctorMaster: "DoctorMaster",
       pro: "PRO",
       rmp: "RMP",
+      assigningDoctor: "assigningDoctor",
     };
 
     const collectionName = collectionMap[activeTab];
@@ -803,6 +863,7 @@ const ReferenceTables = () => {
         // If this key is the ID field, store it for use
         if (
           baseKey.toLowerCase() === "id" ||
+          baseKey.toLowerCase() === "assignid" ||
           baseKey.toLowerCase().includes("uniqueid")
         ) {
           customId = value?.trim();
@@ -853,103 +914,130 @@ const ReferenceTables = () => {
   );
 
   return (
-    <div className="w-full px-6 py-6">
-      <h2 className="text-2xl font-semibold mb-6">Reference Tables</h2>
+    <div className="space-y-6 pb-8">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Reference Tables</h1>
+        <p className="text-sm text-slate-500 mt-0.5">
+          Upload master sheets or edit individual records. All edits are staged for admin approval.
+        </p>
+      </div>
 
-      {(userRole === "Data Mapper" || userRole === "Admin") && (
-        <div className="flex flex-wrap lg:flex-nowrap gap-6 mb-8">
+      {canUploadMasters && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {/* Upload Master Data */}
-          <div className="bg-white rounded-xl shadow-md p-6 w-[250px] mx-auto">
-            <h3 className="text-xl font-semibold mb-4">Upload Master Data</h3>
-            <p className="text-sm text-gray-600 mb-4">
-              {file ? file.name : "No master file chosen"}
-            </p>
-            <div className="flex gap-2 mt-10">
-              <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
-                Choose File
-                <input
-                  type="file"
-                  onChange={handleFileChange}
-                  accept=".xlsx,.xls"
-                  className="hidden"
-                />
-              </label>
-              <button
-                onClick={handleUpload}
-                className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]"
-              >
-                Upload File
-              </button>
+          <div className="brand-card p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-bold text-slate-900">Master Data</h3>
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                  Discount &amp; Doctor
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 truncate mb-4">
+                {file ? file.name : "No master file chosen"}
+              </p>
             </div>
-            <div className="mt-4">
+            <div className="space-y-2.5">
+              <div className="flex gap-2">
+                <label className="brand-btn-secondary flex-1 text-center px-3 py-2 text-xs cursor-pointer">
+                  Choose File
+                  <input
+                    type="file"
+                    onChange={handleFileChange}
+                    accept=".xlsx,.xls"
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  onClick={handleUpload}
+                  className="brand-btn-primary flex-1 px-3 py-2 text-xs"
+                >
+                  Upload
+                </button>
+              </div>
               <button
                 onClick={handleDownload}
-                className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full"
+                className="brand-btn-secondary w-full px-3 py-2 text-xs"
               >
                 Download Master
               </button>
             </div>
           </div>
 
-          {/* Upload RMP Data */}
-          <div className="bg-white rounded-xl shadow-md p-6 w-[250px] mx-auto">
-            <h3 className="text-xl font-semibold mb-4">Upload PRO Data</h3>
-            <p className="text-sm text-gray-600 mb-4">
-              {proFile ? proFile.name : "No PRO file chosen"}
-            </p>
-            <div className="flex gap-2 mt-10">
-              <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
-                Choose File
-                <input
-                  type="file"
-                  onChange={handleProFileChange}
-                  accept=".xlsx,.xls"
-                  className="hidden"
-                />
-              </label>
-              <button
-                onClick={handleProUpload}
-                className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]"
-              >
-                Upload PRO
-              </button>
+          {/* Upload PRO Data */}
+          <div className="brand-card p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-bold text-slate-900">PRO Directory</h3>
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                  .xlsx
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 truncate mb-4">
+                {proFile ? proFile.name : "No PRO file chosen"}
+              </p>
             </div>
-            <div className="mt-4">
+            <div className="space-y-2.5">
+              <div className="flex gap-2">
+                <label className="brand-btn-secondary flex-1 text-center px-3 py-2 text-xs cursor-pointer">
+                  Choose File
+                  <input
+                    type="file"
+                    onChange={handleProFileChange}
+                    accept=".xlsx,.xls"
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  onClick={handleProUpload}
+                  className="brand-btn-primary flex-1 px-3 py-2 text-xs"
+                >
+                  Upload PRO
+                </button>
+              </div>
               <button
                 onClick={handleProDownload}
-                className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full"
+                className="brand-btn-secondary w-full px-3 py-2 text-xs"
               >
                 Download PRO
               </button>
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-md p-6 w-[250px] mx-auto">
-            <h3 className="text-xl font-semibold mb-4">Upload RMP Data</h3>
-            <p className="text-sm text-gray-600 mb-4">
-              {rmpFile ? rmpFile.name : "No RMP file chosen"}
-            </p>
-            <div className="flex gap-2 mt-10">
-              <label className="bg-gray-500 text-center text-white px-4 py-2 text-sm rounded cursor-pointer hover:bg-black w-[200px]">
-                Choose File
-                <input
-                  type="file"
-                  onChange={handleRmpFileChange}
-                  accept=".xlsx,.xls"
-                  className="hidden"
-                />
-              </label>
-              <button
-                onClick={handleRmpUpload}
-                className="bg-black text-white px-4 py-2 text-sm rounded hover:bg-gray-500 w-[200px]"
-              >
-                Upload RMP
-              </button>
+          {/* Upload RMP Data */}
+          <div className="brand-card p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-bold text-slate-900">RMP Directory</h3>
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/70">
+                  .xlsx
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 truncate mb-4">
+                {rmpFile ? rmpFile.name : "No RMP file chosen"}
+              </p>
             </div>
-            <div className="mt-4">
+            <div className="space-y-2.5">
+              <div className="flex gap-2">
+                <label className="brand-btn-secondary flex-1 text-center px-3 py-2 text-xs cursor-pointer">
+                  Choose File
+                  <input
+                    type="file"
+                    onChange={handleRmpFileChange}
+                    accept=".xlsx,.xls"
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  onClick={handleRmpUpload}
+                  className="brand-btn-primary flex-1 px-3 py-2 text-xs"
+                >
+                  Upload RMP
+                </button>
+              </div>
               <button
                 onClick={handleRmpDownload}
-                className="bg-gray-600 text-white px-5 py-2 rounded hover:bg-gray-800 w-full"
+                className="brand-btn-secondary w-full px-3 py-2 text-xs"
               >
                 Download RMP
               </button>
@@ -958,107 +1046,80 @@ const ReferenceTables = () => {
         </div>
       )}
 
-      {(userRole === "Data Mapper" || userRole === "Admin") && uploadStatus && (
-        <p className="text-sm text-blue-600 font-medium mb-2">{uploadStatus}</p>
-      )}
-
-      {/* Tabs */}
-      {(userRole === "Admin" || userRole === "Accountant") && (
-        <div className="flex justify-start space-x-4 border-b-2 border-gray-300 mb-4">
-          <button
-            onClick={() => {
-              setEditingRowId(null);
-              setEditableData([]);
-              setActiveTab("specialDiscount");
-            }}
-            className={`px-4 py-2 font-semibold ${
-              activeTab === "specialDiscount"
-                ? "border-b-4 border-black text-black"
-                : "text-gray-500 hover:text-black"
-            }`}
-          >
-            Special Discount
-          </button>
-          <button
-            onClick={() => {
-              setEditingRowId(null);
-              setEditableData([]);
-              setActiveTab("doctorMaster");
-            }}
-            className={`px-4 py-2 font-semibold ${
-              activeTab === "doctorMaster"
-                ? "border-b-4 border-black text-black"
-                : "text-gray-500 hover:text-black"
-            }`}
-          >
-            Doctor Master
-          </button>
-          <button
-            onClick={() => {
-              setEditingRowId(null);
-              setEditableData([]);
-              setActiveTab("pro");
-            }}
-            className={`px-4 py-2 font-semibold ${
-              activeTab === "pro"
-                ? "border-b-4 border-black text-black"
-                : "text-gray-500 hover:text-black"
-            }`}
-          >
-            PRO
-          </button>
-          <button
-            onClick={() => {
-              setEditingRowId(null);
-              setEditableData([]);
-              setActiveTab("rmp");
-            }}
-            className={`px-4 py-2 font-semibold ${
-              activeTab === "rmp"
-                ? "border-b-4 border-black text-black"
-                : "text-gray-500 hover:text-black"
-            }`}
-          >
-            RMP
-          </button>
+      {canUploadMasters && uploadStatus && (
+        <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-4 py-3 text-xs font-semibold text-indigo-800">
+          {uploadStatus}
         </div>
       )}
 
-      {(userRole === "Accountant" || userRole === "Admin") &&
-        editableData?.length > 0 && (
-          <div className="bg-gray-200 rounded-lg p-4 min-h-[300px] shadow-inner mt-8">
+      {/* Segmented Tabs */}
+      {canViewTables && (
+        <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-slate-200/70">
+          {[
+            { id: "specialDiscount", label: "Special Discount" },
+            { id: "doctorMaster", label: "Doctor Master" },
+            { id: "pro", label: "PRO" },
+            { id: "rmp", label: "RMP" },
+            { id: "assigningDoctor", label: "Assigning Doctors" },
+          ].map((t) => (
             <button
+              key={t.id}
               onClick={() => {
-                const newRow = { id: `new_row_${Date.now()}` };
-                columnKeys.forEach((key) => {
-                  newRow[`${key}_new`] = "";
-                });
-                setEditableData((prev) => [newRow, ...prev]);
-                setEditingRowId(newRow.id);
+                setEditingRowId(null);
+                setEditableData([]);
+                setActiveTab(t.id);
               }}
-              className="mb-4 bg-black text-white px-4 py-2 rounded justify-end hover:bg-blue-700"
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+                activeTab === t.id
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
             >
-              + Add New Row
+              {t.label}
             </button>
+          ))}
+        </div>
+      )}
 
-            <div className="overflow-x-auto mt-4 overflow-y-auto max-h-64">
-              <table className="min-w-full text-sm text-left border border-gray-300 relative">
-                <thead className="sticky top-0 bg-gray-300 z-20">
-                  <tr className="bg-gray-300">
+      {canViewTables && (
+          <div className="brand-card p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-xs font-medium text-slate-500">
+                Showing {Math.min(visibleRows, filteredData.length)} of {filteredData.length} records
+              </div>
+              <button
+                onClick={() => {
+                  const newRow = { id: `new_row_${Date.now()}` };
+                  columnKeys.forEach((key) => {
+                    newRow[`${key}_new`] = "";
+                  });
+                  setEditableData((prev) => [newRow, ...prev]);
+                  setEditingRowId(newRow.id);
+                }}
+                className="brand-btn-primary px-4 py-2 text-xs"
+              >
+                + Add New Row
+              </button>
+            </div>
+
+            <div className="overflow-x-auto overflow-y-auto max-h-[480px] rounded-xl border border-slate-200">
+              <table className="min-w-full text-xs text-left relative">
+                <thead className="sticky top-0 bg-slate-50 z-20 border-b border-slate-200">
+                  <tr>
                     {columnKeys.map((key) => (
                       <th
                         key={key}
-                        className="relative px-4 py-2 border border-gray-300 whitespace-nowrap"
+                        className="relative px-3.5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-r border-slate-200/70 whitespace-nowrap"
                       >
-                        <div className="flex items-center justify-between w-full">
+                        <div className="flex items-center justify-between gap-2 w-full">
                           <span>{key}</span>
                           <button
                             onClick={() => setFilterDropdownOpen(key)}
-                            className="ml-auto"
+                            className="text-slate-400 hover:text-indigo-600 transition"
                           >
                             <svg
                               xmlns="http://www.w3.org/2000/svg"
-                              className="w-4 h-4"
+                              className="w-3.5 h-3.5"
                               fill="none"
                               stroke="currentColor"
                               viewBox="0 0 24 24"
@@ -1070,18 +1131,18 @@ const ReferenceTables = () => {
 
                         {/*Filter dropdown*/}
                         {filterDropdownOpen === key && (
-                          <div className="fixed inset-0 bg-black bg-opacity-40 z-40 flex items-center justify-center">
-                            <div className="relative bg-white border shadow-lg p-4 w-[320px] max-h-[80vh] overflow-y-auto rounded-xl z-50">
+                          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+                            <div className="relative brand-card shadow-2xl p-5 w-[320px] max-h-[80vh] overflow-y-auto z-50 font-normal normal-case tracking-normal">
                               {/*Close Button*/}
                               <button
-                                className="absolute top-2 right-2 text-gray-500 hover:text-red-600 text-2xl p-1"
+                                className="absolute top-3 right-3 text-slate-400 hover:text-slate-700 text-xl"
                                 onClick={() => setFilterDropdownOpen(null)}
                               >
                                 &times;
                               </button>
 
                               {/*Header*/}
-                              <div className="font-semibold text-lg mb-2">
+                              <div className="font-bold text-slate-900 text-sm mb-3 pr-6">
                                 Filter by {key}
                               </div>
 
@@ -1089,15 +1150,16 @@ const ReferenceTables = () => {
                               <input
                                 type="text"
                                 placeholder="Search..."
-                                className="border w-full mb-3 px-2 py-1 text-sm rounded"
+                                className="brand-input w-full mb-3 py-1.5 text-xs"
                                 value={searchText}
                                 onChange={(e) => setSearchText(e.target.value)}
                               />
 
                               {/*Select/Deselect All*/}
-                              <label className="block mb-2 text-sm font-medium">
+                              <label className="flex items-center mb-2 text-xs font-medium text-slate-700 cursor-pointer">
                                 <input
                                   type="checkbox"
+                                  className="accent-indigo-600"
                                   checked={
                                     filters[key]?.length ===
                                     getUniqueValues(key).length
@@ -1117,7 +1179,7 @@ const ReferenceTables = () => {
                               </label>
 
                               {/*Value List*/}
-                              <div className="max-h-48 overflow-y-auto border p-2 rounded">
+                              <div className="max-h-48 overflow-y-auto border border-slate-200 p-2.5 rounded-lg space-y-1.5">
                                 {getUniqueValues(key)
                                   .filter((val) =>
                                     val
@@ -1128,10 +1190,11 @@ const ReferenceTables = () => {
                                   .map((val) => (
                                     <label
                                       key={val}
-                                      className="block text-sm mb-1"
+                                      className="flex items-center text-xs text-slate-700 cursor-pointer"
                                     >
                                       <input
                                         type="checkbox"
+                                        className="accent-indigo-600"
                                         checked={filters[key]?.includes(val)}
                                         onChange={(e) => {
                                           const current = new Set(
@@ -1155,10 +1218,10 @@ const ReferenceTables = () => {
 
                               {/*Apply Button*/}
                               <button
-                                className="mt-4 bg-[#064d84] text-white px-4 py-1.5 rounded hover:bg-[#043c66] w-full text-sm"
+                                className="brand-btn-primary mt-4 w-full py-2 text-xs"
                                 onClick={() => setFilterDropdownOpen(null)}
                               >
-                                Apply
+                                Apply Filter
                               </button>
                             </div>
                           </div>
@@ -1166,27 +1229,27 @@ const ReferenceTables = () => {
                       </th>
                     ))}
                     {/* FIXED ACTION COLUMN */}
-                    <th className="px-4 py-2 border border-gray-300 sticky right-0 bg-gray-300 z-30">
+                    <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 sticky right-0 bg-slate-50 border-l border-slate-200 z-30">
                       Actions
                     </th>
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody className="divide-y divide-slate-100">
                   {filteredData.slice(0, visibleRows).map((row, rowIndex) => {
                     const isEditing = editingRowId === row.id;
 
                     return (
-                      <tr key={row.id} className="even:bg-gray-100">
+                      <tr key={row.id} className="hover:bg-indigo-50/30 transition-colors">
                         {columnKeys.map((key) => (
                           <td
                             key={key}
-                            className="px-2 py-1 border border-gray-300"
+                            className="px-3 py-2 border-r border-slate-100 text-slate-700"
                           >
                             {isEditing ? (
                               key === "INCENTIVE GROUP" ? (
                                 <select
-                                  className="border px-2 py-1 rounded bg-white w-[200px]"
+                                  className="brand-input py-1 text-xs w-[190px]"
                                   value={row[`${key}_new`] ?? row[key] ?? ""}
                                   onChange={(e) =>
                                     handleFieldChange(
@@ -1206,7 +1269,7 @@ const ReferenceTables = () => {
                               ) : (
                                 <input
                                   type="text"
-                                  className="border px-2 py-1 rounded bg-white w-[200px]"
+                                  className="brand-input py-1 text-xs w-[190px]"
                                   value={String(
                                     row[`${key}_new`] ?? row[key] ?? ""
                                   )}
@@ -1220,35 +1283,35 @@ const ReferenceTables = () => {
                                 />
                               )
                             ) : (
-                              <div className="w-[200px] whitespace-normal">
+                              <div className="w-[190px] whitespace-normal">
                                 {String(row[`${key}_new`] ?? row[key] ?? "")}
                               </div>
                             )}
                           </td>
                         ))}
                         {/* FIXED ACTION CELL */}
-                        <td className="px-2 py-1 border border-gray-300 text-center sticky right-0 bg-white z-30">
+                        <td className="px-3 py-2 text-center sticky right-0 bg-white border-l border-slate-200 z-30">
                           {row.id.startsWith("new_row_") ? (
                             <button
                               onClick={() => handleAddNewRow(row)}
-                              className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded"
+                              className="brand-btn-primary px-3 py-1 text-xs"
                             >
                               Add
                             </button>
                           ) : isEditing ? (
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center justify-center gap-1.5">
                               <button
                                 onClick={() => {
                                   handleSaveChange(row);
                                   setEditingRowId(null);
                                 }}
-                                className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold transition"
                               >
                                 Save
                               </button>
                               <button
                                 onClick={() => setEditingRowId(null)}
-                                className="bg-red-500 hover:bg-red-700 text-white px-3 py-1 rounded"
+                                className="bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 rounded-lg text-xs font-semibold transition"
                               >
                                 Cancel
                               </button>
@@ -1256,7 +1319,7 @@ const ReferenceTables = () => {
                           ) : (
                             <button
                               onClick={() => setEditingRowId(row.id)}
-                              className="bg-gray-500 hover:bg-blue-700 text-white px-3 py-1 rounded"
+                              className="brand-btn-secondary px-3 py-1 text-xs"
                             >
                               Edit
                             </button>
@@ -1270,13 +1333,13 @@ const ReferenceTables = () => {
                     <tr>
                       <td
                         colSpan={columnKeys.length + 1}
-                        className="text-center  py-4 border-t"
+                        className="text-center py-4 bg-slate-50"
                       >
                         <button
                           onClick={() => setVisibleRows((prev) => prev + 20)}
-                          className="bg-black hover:bg-blue-600 text-white px-4 py-2 rounded"
+                          className="brand-btn-secondary px-5 py-2 text-xs"
                         >
-                          Load More
+                          Load More ({filteredData.length - visibleRows} remaining)
                         </button>
                       </td>
                     </tr>

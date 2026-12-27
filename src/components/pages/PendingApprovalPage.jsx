@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { Fragment, useEffect, useState, useMemo } from "react";
 import {
   getDocs,
   collection,
@@ -10,10 +10,11 @@ import {
   deleteField,
   serverTimestamp,
   writeBatch,
+  addDoc,
 } from "firebase/firestore";
 import { auth, db } from "../../Firebase/firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { Calendar1Icon } from "lucide-react";
+import { Calendar1Icon, ChevronDown, ChevronRight } from "lucide-react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { parse, format } from "date-fns";
@@ -42,6 +43,7 @@ const PendingApprovalPage = () => {
   //const [startDate, endDate] = dateRange;
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [expandedDoctors, setExpandedDoctors] = useState({});
 
   const handleRemarkChange = (id, value) => {
     setRemarks((prev) => ({
@@ -78,81 +80,6 @@ const PendingApprovalPage = () => {
       try {
         setLoading(true);
 
-        const matchedSnap = await getDocs(
-          query(
-            collection(db, "uploads"),
-            where("processedStatus", "==", "matched")
-          )
-        );
-        const matched = matchedSnap.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-        setAdjustmentData(
-          matched.filter(
-            (item) => item.approved === false && item.rejected !== true
-          )
-        );
-
-        setPaymentApprovalData(
-          matched.filter((item) => 
-            item["paid approved"] === false && 
-            item.rejected !== true
-          )
-        );
-
-        const doctorSnap = await getDocs(
-          query(
-            collection(db, "DoctorMaster"),
-            where("require_approval", "==", true)
-          )
-        );
-        setDoctorMappingData(
-          doctorSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-        );
-
-        const discountSnap = await getDocs(
-          query(
-            collection(db, "specialDiscountMaster"),
-            where("require_approval", "==", true)
-          )
-        );
-        setSpecialDiscountData(
-          discountSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-        );
-
-        const proSnap = await getDocs(
-          query(collection(db, "PRO"), where("require_approval", "==", true))
-        );
-        setProUpdateData(
-          proSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-        );
-
-        const repoSnap = await getDocs(
-          query(
-            collection(db, "uploads"),
-            where("processedStatus", "==", "empty"),
-            where("require_approval", "==", true)
-          )
-        );
-        setReferringDoctorUpdateData(
-          repoSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
-        );
-      } catch (error) {
-        console.error("Error fetching data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, []);
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-
         // Fetch matched uploads
         const matchedSnap = await getDocs(
           query(
@@ -174,13 +101,13 @@ const PendingApprovalPage = () => {
 
         // Payment approval data
         setPaymentApprovalData(
-          matched.filter((item) => 
-            item["paid approved"] === false && 
+          matched.filter((item) =>
+            item["paid approved"] === false &&
             item.rejected !== true
           )
         );
 
-        // 🔹 Rejected data
+        // Rejected data
         setRejectedData(matched.filter((item) => item.rejected === true));
 
         // Doctor master
@@ -359,6 +286,14 @@ const PendingApprovalPage = () => {
         updateData.paidapprovedbyuid = currentUserInfo?.uid || "Unknown";
         updateData.approvedPaymentAmount = currentApprovedAmount + pendingPaymentAmount;
         updateData.paidAmount = 0; // Reset pending payment to 0 after approval
+        updateData.rejectionRemarks = ""; // Clear any previous rejection remarks
+        updateData.paymentConfirmed = false; // ✅ Reset confirmation status for re-approval
+        updateData.CONFIRMATION = "no"; // ✅ Reset CONFIRMATION field
+        
+        // Update or Create PROPayment document
+        if (docData.PRO && pendingPaymentAmount > 0) {
+          await updateOrCreatePROPayment(docData.PRO, pendingPaymentAmount, currentUserInfo);
+        }
       }
 
       if (isRef) {
@@ -438,6 +373,43 @@ const PendingApprovalPage = () => {
     } catch (err) {
       console.error("Approval failed:", err.message, err.code);
       alert(`❌ Error approving record: ${err.message}`);
+    }
+  };
+
+  // Helper function to update or create PROPayment
+  const updateOrCreatePROPayment = async (proName, amount, userInfo) => {
+    if (!proName || amount <= 0) return;
+    
+    try {
+      const proPaymentQuery = query(
+        collection(db, "PROPayment"),
+        where("Name", "==", proName)
+      );
+      const proPaymentSnap = await getDocs(proPaymentQuery);
+      
+      if (!proPaymentSnap.empty) {
+        // Document exists, update the amount
+        const existingDoc = proPaymentSnap.docs[0];
+        const existingAmount = Number(existingDoc.data().Amount || 0);
+        await updateDoc(doc(db, "PROPayment", existingDoc.id), {
+          Amount: existingAmount + amount,
+          lastApprovedAt: serverTimestamp(),
+          lastApprovedBy: userInfo?.name || "Unknown",
+          lastApprovedByUid: userInfo?.uid || "Unknown",
+        });
+      } else {
+        // Document doesn't exist, create new one
+        await addDoc(collection(db, "PROPayment"), {
+          Name: proName,
+          Amount: amount,
+          approvedAt: serverTimestamp(),
+          approvedBy: userInfo?.name || "Unknown",
+          approvedByUid: userInfo?.uid || "Unknown",
+        });
+      }
+    } catch (error) {
+      console.error("Error updating/creating PROPayment:", error);
+      throw error;
     }
   };
 
@@ -626,6 +598,7 @@ const PendingApprovalPage = () => {
     }*/
 
     const updatedIds = [];
+    const proPaymentsToUpdate = []; // Collect PRO payments to update after batch
 
     for (const row of dataToApprove) {
       const docRefItem = doc(db, collectionName, row.id);
@@ -637,9 +610,8 @@ const PendingApprovalPage = () => {
         updateData.approvedbyname = currentUserInfo?.name || "";
         updateData.approvedbyuid = currentUserInfo?.uid || "";
         updateData.require_approval = false;
-        if (remarks[docId]) {
-          updateData.approvalRemarks = remarks[docId];
-        }
+        // ✅ Clear rejection remarks on approval
+        updateData.rejectionRemarks = "";
       }
 
       if (activeTab === "payment") {
@@ -655,6 +627,19 @@ const PendingApprovalPage = () => {
           updateData.approvedPaymentAmount = currentApprovedAmount + pendingPaymentAmount;
           updateData.paidAmount = 0; // Reset pending payment to 0 after approval
           updateData.require_approval = false;
+          // ✅ Clear rejection remarks on approval
+          updateData.rejectionRemarks = "";
+          // ✅ Reset confirmation status for re-approval
+          updateData.paymentConfirmed = false;
+          updateData.CONFIRMATION = "no";
+          
+          // Collect PRO payment info to process after batch commit
+          if (row.PRO && pendingPaymentAmount > 0) {
+            proPaymentsToUpdate.push({
+              proName: row.PRO,
+              amount: pendingPaymentAmount,
+            });
+          }
         }
       }
 
@@ -694,6 +679,21 @@ const PendingApprovalPage = () => {
 
     try {
       await batch.commit();
+      
+      // After batch commit, update PROPayment documents
+      if (activeTab === "payment" && proPaymentsToUpdate.length > 0) {
+        // Group by PRO name and sum amounts
+        const proPaymentMap = new Map();
+        proPaymentsToUpdate.forEach(({ proName, amount }) => {
+          const currentAmount = proPaymentMap.get(proName) || 0;
+          proPaymentMap.set(proName, currentAmount + amount);
+        });
+        
+        // Update or create each PRO payment
+        for (const [proName, totalAmount] of proPaymentMap) {
+          await updateOrCreatePROPayment(proName, totalAmount, currentUserInfo);
+        }
+      }
 
       if (activeTab === "adjustment") {
         setAdjustmentData((prev) =>
@@ -935,6 +935,7 @@ const PendingApprovalPage = () => {
     }*/
 
     const updatedIds = [];
+    const proPaymentsToUpdate = []; // Collect PRO payments to update after batch
 
     for (const id of selected) {
       const row = dataToApprove.find((item) => item.id === id);
@@ -949,9 +950,8 @@ const PendingApprovalPage = () => {
         updateData.approvedbyname = currentUserInfo?.name || "";
         updateData.approvedbyuid = currentUserInfo?.uid || "";
         updateData.require_approval = false;
-        if (remarks[docId]) {
-          updateData.approvalRemarks = remarks[docId];
-        }
+        // ✅ Clear rejection remarks on approval
+        updateData.rejectionRemarks = "";
       }
 
       if (activeTab === "payment") {
@@ -967,6 +967,19 @@ const PendingApprovalPage = () => {
           updateData.approvedPaymentAmount = currentApprovedAmount + pendingPaymentAmount;
           updateData.paidAmount = 0; // Reset pending payment to 0 after approval
           updateData.require_approval = false;
+          // ✅ Clear rejection remarks on approval
+          updateData.rejectionRemarks = "";
+          // ✅ Reset confirmation status for re-approval
+          updateData.paymentConfirmed = false;
+          updateData.CONFIRMATION = "no";
+          
+          // Collect PRO payment info to process after batch commit
+          if (row.PRO && pendingPaymentAmount > 0) {
+            proPaymentsToUpdate.push({
+              proName: row.PRO,
+              amount: pendingPaymentAmount,
+            });
+          }
         }
       }
 
@@ -1006,6 +1019,21 @@ const PendingApprovalPage = () => {
 
     try {
       await batch.commit();
+      
+      // After batch commit, update PROPayment documents
+      if (activeTab === "payment" && proPaymentsToUpdate.length > 0) {
+        // Group by PRO name and sum amounts
+        const proPaymentMap = new Map();
+        proPaymentsToUpdate.forEach(({ proName, amount }) => {
+          const currentAmount = proPaymentMap.get(proName) || 0;
+          proPaymentMap.set(proName, currentAmount + amount);
+        });
+        
+        // Update or create each PRO payment
+        for (const [proName, totalAmount] of proPaymentMap) {
+          await updateOrCreatePROPayment(proName, totalAmount, currentUserInfo);
+        }
+      }
 
       if (activeTab === "adjustment") {
         setAdjustmentData((prev) =>
@@ -1055,6 +1083,19 @@ const PendingApprovalPage = () => {
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((selId) => selId !== id) : [...prev, id]
     );
+  };
+
+  const handleGroupSelect = (rows) => {
+    const rowIds = rows.map((row) => row.id);
+    const allSelected = rowIds.every((rowId) => selected.includes(rowId));
+    setSelected((prev) => {
+      if (allSelected) {
+        return prev.filter((id) => !rowIds.includes(id));
+      }
+      const merged = new Set(prev);
+      rowIds.forEach((id) => merged.add(id));
+      return Array.from(merged);
+    });
   };
 
   const filteredAdjustmentData = useMemo(() => {
@@ -1172,6 +1213,50 @@ const PendingApprovalPage = () => {
       });
   }, [paymentApprovalData, startDate, endDate]);
 
+  const groupedPaymentData = useMemo(() => {
+    if (!filteredPaymentData || filteredPaymentData.length === 0) return [];
+
+    const groupsMap = new Map();
+
+    filteredPaymentData.forEach((item) => {
+      const doctorName = item["Referring Doctor"] || "Unknown Doctor";
+      const existing = groupsMap.get(doctorName) || {
+        doctorName,
+        rows: [],
+        totalPaidAmount: 0,
+        totalNetPrice: 0,
+        totalPrice: 0,
+        totalPayable: 0,
+      };
+
+      const paidAmount = Number(item.paidAmount) || 0;
+      const totalNetPrice = Number(item["Total Net Price"]) || 0;
+      const totalPrice = Number(item["Total Price"]) || 0;
+      const totalPayable =
+        (Number(item.sDisPayable) || 0) +
+        (item.approved === true ? Number(item.userSDis) || 0 : 0);
+
+      existing.rows.push(item);
+      existing.totalPaidAmount += paidAmount;
+      existing.totalNetPrice += totalNetPrice;
+      existing.totalPrice += totalPrice;
+      existing.totalPayable += totalPayable;
+
+      groupsMap.set(doctorName, existing);
+    });
+
+    return Array.from(groupsMap.values()).sort((a, b) =>
+      a.doctorName.localeCompare(b.doctorName)
+    );
+  }, [filteredPaymentData]);
+
+  const toggleDoctorExpansion = (doctorName) => {
+    setExpandedDoctors((prev) => ({
+      ...prev,
+      [doctorName]: !prev[doctorName],
+    }));
+  };
+
   const getUniqueDates = (data) => {
     const dates = new Set();
     data.forEach((item) => {
@@ -1218,36 +1303,36 @@ const PendingApprovalPage = () => {
       <div className="space-y-4">
         {(activeTab === "adjustment" || activeTab === "payment") && (
           <div className="flex items-center gap-2">
-
-            {/* Select Date */}
-            <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+            <div className="brand-card p-2.5 flex items-center gap-2.5">
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                className="brand-input py-1.5 text-xs"
                 placeholder="Start Date"
               />
-              <span className="text-gray-500 text-sm">to</span>
+              <span className="text-slate-400 text-xs font-medium">to</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+                className="brand-input py-1.5 text-xs"
                 placeholder="End Date"
               />
             </div>
           </div>
         )}
 
-        <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
+        <div className="brand-card overflow-hidden">
+        <div className="overflow-auto max-h-[600px] text-sm">
           <table className="min-w-full border-separate border-spacing-0">
-            <thead className="bg-gray-200 sticky top-0 shadow-sm z-10">
+            <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
               <tr>
               {activeTab === "adjustment" && (
-                <th className="border-b border-r border-gray-300 px-3 py-2 text-left font-semibold text-gray-700 min-w-[50px] whitespace-nowrap">
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-left min-w-[46px] whitespace-nowrap">
                   <input
                     type="checkbox"
+                    className="accent-indigo-600"
                     checked={selected.length === data.length && data.length > 0}
                     onChange={() => handleSelectAll(data)}
                   />
@@ -1256,18 +1341,21 @@ const PendingApprovalPage = () => {
                 {headers.map(({ label, key }) => (
                   <th
                     key={label}
-                    className="border-b border-r border-gray-300 px-3 py-2 text-left font-semibold text-gray-700 min-w-[120px] whitespace-nowrap"
+                    className="border-b border-r border-slate-200 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[120px] whitespace-nowrap"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       {label}
                       {key === "Visit Date Time" && (
-                        <Calendar1Icon className="h-4 w-4 text-gray-500" />
+                        <Calendar1Icon className="h-3.5 w-3.5 text-slate-400" />
                       )}
                     </div>
                   </th>
                 ))}
-                <th className="border-b border-gray-300 px-20 py-2 text-left font-semibold text-gray-700">
-                  Approval/Rejection Remark
+                <th className="border-b border-r border-slate-200 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[200px] whitespace-nowrap">
+                  Remark
+                </th>
+                <th className="sticky right-0 bg-slate-50 border-b border-l border-slate-200 z-20 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                  Action
                 </th>
               </tr>
             </thead>
@@ -1275,12 +1363,13 @@ const PendingApprovalPage = () => {
               {data.map((item, idx) => (
                 <tr
                   key={item.id || idx}
-                  className="hover:bg-gray-50 transition-all"
+                  className="hover:bg-indigo-50/30 transition-colors"
                 >
                   {activeTab === "adjustment" && (
-                    <td className="border-b border-r border-gray-200 px-3 py-2">
+                    <td className="border-b border-r border-slate-100 px-3 py-2.5">
                       <input
                         type="checkbox"
+                        className="accent-indigo-600"
                         checked={selected.includes(item.id)}
                         onChange={() => handleToggleSelect(item.id)}
                       />
@@ -1288,34 +1377,30 @@ const PendingApprovalPage = () => {
                   )}
 
                   {headers.map(({ key, label }) => {
-                    let value = item[key] || "";
+                    let value = item[key] ?? "";
                     if (
                       key === "Visit Date Time" &&
                       typeof value === "number"
                     ) {
                       value = excelDateToString(value, true);
                     }
-                    // Firestore / JS timestamp handling
                     if (key === "rejectionTimestamp" && value) {
-                      // If it's Firestore Timestamp
                       if (value.seconds) {
                         value = new Date(value.seconds * 1000).toLocaleString();
-                      }
-                      // If it's stored as millis
-                      else if (typeof value === "number") {
+                      } else if (typeof value === "number") {
                         value = new Date(value).toLocaleString();
                       }
                     }
                     return (
                       <td
                         key={label}
-                        className="border-b border-r border-gray-200 px-3 py-2 whitespace-nowrap text-gray-800"
+                        className="border-b border-r border-slate-100 px-3 py-2.5 whitespace-nowrap text-slate-700"
                       >
                         {String(value)}
                       </td>
                     );
                   })}
-                  <td className="px-4 py-2 border">
+                  <td className="px-3 py-2.5 border-b border-r border-slate-100">
                     {activeTab !== "StatusRejected" ? (
                       <input
                         type="text"
@@ -1324,26 +1409,26 @@ const PendingApprovalPage = () => {
                           handleRemarkChange(item.id, e.target.value)
                         }
                         placeholder="Enter remark"
-                        className="w-full border rounded px-2 py-1 text-sm"
+                        className="brand-input w-full py-1 text-xs"
                       />
                     ) : (
-                      <span>
-                        {remarks[item.id] ?? item.rejectionRemarks ?? ""}
+                      <span className="text-xs text-slate-600">
+                        {remarks[item.id] ?? item.rejectionRemarks ?? "—"}
                       </span>
                     )}
                   </td>
 
-                  <td className="sticky right-0 bg-white border-l border-gray-300 z-20 px-3 py-2">
+                  <td className="sticky right-0 bg-white border-b border-l border-slate-200 z-20 px-3 py-2.5">
                     {activeTab !== "StatusRejected" && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
-                          className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+                          className="bg-emerald-600 text-white text-xs font-semibold px-3 py-1 rounded-lg hover:bg-emerald-700 transition"
                           onClick={() => handleApprove(collectionName, item.id)}
                         >
                           Approve
                         </button>
                         <button
-                          className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
+                          className="bg-rose-600 text-white text-xs font-semibold px-3 py-1 rounded-lg hover:bg-rose-700 transition"
                           onClick={() => handleReject(collectionName, item.id)}
                         >
                           Reject
@@ -1353,8 +1438,19 @@ const PendingApprovalPage = () => {
                   </td>
                 </tr>
               ))}
+              {data.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={headers.length + (activeTab === "adjustment" ? 3 : 2)}
+                    className="px-4 py-10 text-center text-sm text-slate-500"
+                  >
+                    No records found in this queue.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
+        </div>
         </div>
       </div>
     );
@@ -1375,21 +1471,267 @@ const PendingApprovalPage = () => {
     { label: "Payment Remarks", key: "paymentRemarks" },
   ];
 
+  const renderGroupedPaymentTable = (groups, flatData, collectionName) => {
+    const totalRows = flatData.length;
+    const allSelected = totalRows > 0 && selected.length === totalRows;
+
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <div className="brand-card p-2.5 flex items-center gap-2.5">
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="brand-input py-1.5 text-xs"
+              placeholder="Start Date"
+            />
+            <span className="text-slate-400 text-xs font-medium">to</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="brand-input py-1.5 text-xs"
+              placeholder="End Date"
+            />
+          </div>
+        </div>
+
+        <div className="brand-card overflow-hidden">
+        <div className="overflow-auto max-h-[600px] text-sm">
+          <table className="min-w-full border-separate border-spacing-0">
+            <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
+              <tr>
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 w-12 whitespace-nowrap">
+                  Expand
+                </th>
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-left min-w-[46px] whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    className="accent-indigo-600"
+                    checked={allSelected}
+                    onChange={() => handleSelectAll(flatData)}
+                    aria-label="Select all payments"
+                  />
+                </th>
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[200px] whitespace-nowrap">
+                  Referring Doctor
+                </th>
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[120px] whitespace-nowrap">
+                  Pending Rows
+                </th>
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[140px] whitespace-nowrap">
+                  Total Paid Amount
+                </th>
+                <th className="border-b border-r border-slate-200 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[140px] whitespace-nowrap">
+                  Total Payable
+                </th>
+                <th className="border-b border-slate-200 px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500 min-w-[140px] whitespace-nowrap">
+                  Total Price
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => {
+                const isExpanded = expandedDoctors[group.doctorName];
+                const groupSelected = group.rows.every((row) =>
+                  selected.includes(row.id)
+                );
+                const partialGroupSelection =
+                  !groupSelected &&
+                  group.rows.some((row) => selected.includes(row.id));
+
+                return (
+                  <Fragment key={group.doctorName}>
+                    <tr className="bg-white hover:bg-indigo-50/30 transition">
+                      <td className="border-b border-r border-slate-100 px-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleDoctorExpansion(group.doctorName)}
+                          className="flex items-center justify-center w-6 h-6 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition"
+                          aria-label={
+                            isExpanded
+                              ? `Collapse ${group.doctorName}`
+                              : `Expand ${group.doctorName}`
+                          }
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </button>
+                      </td>
+                      <td className="border-b border-r border-slate-100 px-3 py-3">
+                        <input
+                          type="checkbox"
+                          className="accent-indigo-600"
+                          checked={groupSelected}
+                          ref={(checkbox) => {
+                            if (checkbox) {
+                              checkbox.indeterminate = partialGroupSelection;
+                            }
+                          }}
+                          onChange={() => handleGroupSelect(group.rows)}
+                          aria-label={`Select payments for ${group.doctorName}`}
+                        />
+                      </td>
+                      <td className="border-b border-r border-slate-100 px-3 py-3 font-semibold text-slate-900">
+                        {group.doctorName}
+                      </td>
+                      <td className="border-b border-r border-slate-100 px-3 py-3 text-center">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                          {group.rows.length}
+                        </span>
+                      </td>
+                      <td className="border-b border-r border-slate-100 px-3 py-3 text-right font-bold tabular-nums text-emerald-700">
+                        ₹{group.totalPaidAmount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="border-b border-r border-slate-100 px-3 py-3 text-right font-semibold tabular-nums text-slate-800">
+                        ₹{group.totalPayable.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
+                        ₹{group.totalPrice.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr>
+                        <td colSpan={7} className="p-3 bg-slate-50/80 border-b border-slate-200">
+                          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                            <table className="min-w-full border-separate border-spacing-0 text-xs">
+                              <thead className="bg-slate-100">
+                                <tr>
+                                  <th className="border-b border-r border-slate-200 px-3 py-2.5 text-left font-semibold text-slate-600 min-w-[50px] whitespace-nowrap">
+                                    Select
+                                  </th>
+                                  {paymentHeaders.map((header) => (
+                                    <th
+                                      key={`${group.doctorName}-${header.key}`}
+                                      className="border-b border-r border-slate-200 px-3 py-2.5 text-left font-semibold text-slate-600 min-w-[130px] whitespace-nowrap"
+                                    >
+                                      {header.label}
+                                    </th>
+                                  ))}
+                                  <th className="border-b border-slate-200 px-3 py-2.5 text-left font-semibold text-slate-600 whitespace-nowrap">
+                                    Action
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {group.rows.map((item, idx) => (
+                                  <tr key={item.id || `${group.doctorName}-${idx}`} className="hover:bg-slate-50">
+                                    <td className="border-b border-r border-slate-100 px-3 py-2">
+                                      <input
+                                        type="checkbox"
+                                        className="accent-indigo-600"
+                                        checked={selected.includes(item.id)}
+                                        onChange={() => handleToggleSelect(item.id)}
+                                        aria-label={`Select payment ${item.id}`}
+                                      />
+                                    </td>
+                                    {paymentHeaders.map((header) => {
+                                      const key = header.key || header;
+                                      let value = item[key] ?? "";
+                                      if (
+                                        key === "Visit Date Time" &&
+                                        typeof value === "number"
+                                      ) {
+                                        value = excelDateToString(value, true);
+                                      }
+
+                                      return (
+                                        <td
+                                          key={`${item.id}-${key}`}
+                                          className="border-b border-r border-slate-100 px-3 py-2 whitespace-nowrap text-slate-700"
+                                        >
+                                          {String(value)}
+                                        </td>
+                                      );
+                                    })}
+                                    <td className="border-b border-slate-100 px-3 py-2">
+                                      <div className="space-y-1.5 min-w-[170px]">
+                                        <input
+                                          type="text"
+                                          placeholder="Rejection remarks..."
+                                          value={
+                                            remarks[item.id] ??
+                                            item.rejectionRemarks ??
+                                            ""
+                                          }
+                                          onChange={(e) =>
+                                            handleRemarkChange(item.id, e.target.value)
+                                          }
+                                          className="brand-input w-full py-1 text-xs"
+                                        />
+                                        <div className="flex items-center gap-1.5">
+                                          <button
+                                            className="bg-emerald-600 text-white text-xs font-semibold px-2.5 py-1 rounded-lg hover:bg-emerald-700 transition"
+                                            onClick={() =>
+                                              handleApprove(collectionName, item.id)
+                                            }
+                                          >
+                                            Approve
+                                          </button>
+                                          <button
+                                            className="bg-rose-600 text-white text-xs font-semibold px-2.5 py-1 rounded-lg hover:bg-rose-700 transition"
+                                            onClick={() =>
+                                              handleReject(collectionName, item.id)
+                                            }
+                                          >
+                                            Reject
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+              {groups.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-4 py-10 text-center text-sm text-slate-500"
+                  >
+                    No pending payments found for the selected filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        </div>
+      </div>
+    );
+  };
+
   const TabButton = ({ tab, label, count }) => (
     <button
       onClick={() => setActiveTab(tab)}
-      className={`relative px-4 py-2 rounded text-sm flex items-center gap-2 ${
-        activeTab === tab ? "bg-black text-white" : "bg-gray-200 text-black"
+      className={`relative px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap ${
+        activeTab === tab
+          ? "bg-slate-900 text-white shadow-sm"
+          : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300 hover:text-slate-900"
       }`}
     >
       <span>{label}</span>
       {typeof count === "number" && (
-        <span className="bg-white text-black text-xs px-2 py-0.5 rounded-full">
+        <span
+          className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
+            activeTab === tab
+              ? "bg-indigo-500 text-white"
+              : "bg-slate-100 text-slate-700"
+          }`}
+        >
           {count}
         </span>
-      )}
-      {activeTab === tab && (
-        <div className="absolute bottom-[-6px] left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-black"></div>
       )}
     </button>
   );
@@ -1428,27 +1770,29 @@ const PendingApprovalPage = () => {
           </div>
         )}
   
-        <div className="overflow-auto max-h-[600px] border rounded-lg text-sm">
+        <div className="brand-card overflow-hidden">
+        <div className="overflow-auto max-h-[600px] text-sm">
           <table className="min-w-full border-separate border-spacing-0">
-            <thead className="bg-gray-200 sticky top-0 shadow-sm z-10">
+            <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
               <tr>
-                <th className="border border-gray-300 px-4 py-2 text-left font-semibold text-gray-700 min-w-[50px] whitespace-nowrap rounded-tl-lg">
+                <th className="border-b border-r border-slate-200 px-4 py-3 text-left font-semibold text-slate-500 text-[11px] uppercase tracking-wider min-w-[50px] whitespace-nowrap">
                   <input
                     type="checkbox"
+                    className="accent-indigo-600"
                     checked={selected.length === data.length && data.length > 0}
                     onChange={() => handleSelectAll(data)}
                   />
                 </th>
-                {headers.map((header, index) => {
+                {headers.map((header) => {
                   const key = header.key || header;
                   const isNewColumn = key.endsWith('_new');
                   return (
                     <th
                       key={key}
-                      className={`border border-gray-300 px-4 py-2 text-left font-semibold min-w-[140px] whitespace-nowrap ${
+                      className={`border-b border-r border-slate-200 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider min-w-[140px] whitespace-nowrap ${
                         isNewColumn
-                          ? 'bg-yellow-100 text-yellow-900'
-                          : 'text-gray-700 bg-gray-200'
+                          ? 'bg-amber-50 text-amber-800'
+                          : 'text-slate-500 bg-slate-50'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -1457,17 +1801,18 @@ const PendingApprovalPage = () => {
                     </th>
                   );
                 })}
-                <th className="border border-gray-300 px-4 py-2 text-left font-semibold rounded-tr-lg">
+                <th className="border-b border-slate-200 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Action
                 </th>
               </tr>
             </thead>
             <tbody>
               {data.map((item, idx) => (
-                <tr key={item.id || idx} className="hover:bg-gray-50 transition">
-                  <td className="border border-gray-200 px-4 py-2">
+                <tr key={item.id || idx} className="hover:bg-indigo-50/30 transition">
+                  <td className="border-b border-r border-slate-100 px-4 py-2.5">
                     <input
                       type="checkbox"
+                      className="accent-indigo-600"
                       checked={selected.includes(item.id)}
                       onChange={() => handleToggleSelect(item.id)}
                     />
@@ -1486,28 +1831,39 @@ const PendingApprovalPage = () => {
                     return (
                       <td
                         key={key}
-                        className={`border border-gray-200 px-4 py-2 whitespace-nowrap ${
-                          isNewColumn ? 'bg-yellow-50 text-yellow-800 font-medium' : 'text-gray-800'
+                        className={`border-b border-r border-slate-100 px-4 py-2.5 whitespace-nowrap ${
+                          isNewColumn ? 'bg-amber-50/70 text-amber-900 font-semibold' : 'text-slate-700'
                         }`}
                       >
                         {String(value)}
                       </td>
                     );
                   })}
-                  <td className="border border-gray-200 px-4 py-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        className="bg-black text-white text-xs px-3 py-1 rounded hover:bg-gray-800 transition"
-                        onClick={() => handleApprove(collectionName, item.id)}
-                      >
-                        Approve
-                      </button>
-                      <button
-                        className="bg-red-600 text-white text-xs px-3 py-1 rounded hover:bg-red-700 transition"
-                        onClick={() => handleReject(collectionName, item.id)}
-                      >
-                        Reject
-                      </button>
+                  <td className="border-b border-slate-100 px-4 py-2.5">
+                    <div className="space-y-2">
+                      {activeTab === "payment" && (
+                        <input
+                          type="text"
+                          placeholder="Rejection remarks..."
+                          value={remarks[item.id] ?? item.rejectionRemarks ?? ""}
+                          onChange={(e) => handleRemarkChange(item.id, e.target.value)}
+                          className="brand-input w-full py-1 text-xs"
+                        />
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          className="bg-emerald-600 text-white text-xs font-semibold px-3 py-1 rounded-lg hover:bg-emerald-700 transition"
+                          onClick={() => handleApprove(collectionName, item.id)}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          className="bg-rose-600 text-white text-xs font-semibold px-3 py-1 rounded-lg hover:bg-rose-700 transition"
+                          onClick={() => handleReject(collectionName, item.id)}
+                        >
+                          Reject
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -1515,25 +1871,36 @@ const PendingApprovalPage = () => {
             </tbody>
           </table>
         </div>
+        </div>
       </div>
     );
   };
   
 
-  if (loading) return <div className="p-6">Loading...</div>;
+  if (loading) {
+    return (
+      <div className="brand-card p-6 text-sm text-slate-500 flex items-center gap-2.5">
+        <span className="h-2.5 w-2.5 rounded-full bg-indigo-500 animate-ping" />
+        Loading pending approvals...
+      </div>
+    );
+  }
 
   const approveSelectedLabel =
     selectedSum > 0
-      ? `✅ Approve Selected (${
-          selected.length
-        }) - Sum: ₹${selectedSum.toLocaleString()}`
-      : `✅ Approve Selected (${selected.length})`;
+      ? `Approve Selected (${selected.length}) • ₹${selectedSum.toLocaleString('en-IN')}`
+      : `Approve Selected (${selected.length})`;
 
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-bold mb-4">Pending Approvals</h1>
+    <div className="space-y-6 pb-8">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Pending Approvals</h1>
+        <p className="text-sm text-slate-500 mt-0.5">
+          Review, approve, or reject adjustments, payments, and master table changes with audit trail.
+        </p>
+      </div>
 
-      <div className="flex gap-2 mb-10">
+      <div className="flex flex-wrap gap-2">
         {(userRole === "Admin" || userRole === "Accountant") && (
           <>
             <TabButton
@@ -1588,48 +1955,56 @@ const PendingApprovalPage = () => {
         "pro",
         "ReferringDoctors",
       ].includes(activeTab) && (
-        <div className="mb-4 flex items-center gap-6">
-          {activeTab === "adjustment" && (
-            <span className="font-semibold text-blue-700">
-              Total Adjustment Amount: ₹{totalAdjustmentAmount.toLocaleString()}
-            </span>
-          )}
-          {activeTab === "payment" && (
-            <span className="font-semibold text-green-700">
-              Total Paid Amount: ₹{totalPaidAmount.toLocaleString()}
-            </span>
-          )}
-          <button
-            onClick={handleApproveSelected}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded"
-          >
-            {approveSelectedLabel}
-          </button>
-          <button
-            onClick={handleApproveAll}
-            className="bg-black hover:bg-green-700 text-white px-4 py-2 rounded"
-          >
-            ✅ Approve All
-          </button>
-          <button
-            onClick={handleRejectSelected}
-            className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded"
-          >
-            ❌ Reject Selected ({selected.length})
-          </button>
-          <button
-            onClick={handleRejectAll}
-            className="bg-red-800 hover:bg-red-900 text-white px-4 py-2 rounded"
-          >
-            ❌ Reject All
-          </button>
+        <div className="brand-card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {activeTab === "adjustment" && (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-xs font-bold tabular-nums">
+                Total Adjustment: ₹{totalAdjustmentAmount.toLocaleString('en-IN')}
+              </span>
+            )}
+            {activeTab === "payment" && (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold tabular-nums">
+                Total Pending Paid: ₹{totalPaidAmount.toLocaleString('en-IN')}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleApproveSelected}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition"
+            >
+              {approveSelectedLabel}
+            </button>
+            <button
+              onClick={handleApproveAll}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition"
+            >
+              Approve All
+            </button>
+            <button
+              onClick={handleRejectSelected}
+              className="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition"
+            >
+              Reject Selected ({selected.length})
+            </button>
+            <button
+              onClick={handleRejectAll}
+              className="bg-rose-800 hover:bg-rose-900 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition"
+            >
+              Reject All
+            </button>
+          </div>
         </div>
       )}
 
       {activeTab === "adjustment" &&
         renderAdjustmentTable(filteredAdjustmentData, "uploads")}
       {activeTab === "payment" &&
-        renderTable(filteredPaymentData, "uploads", paymentHeaders)}
+        renderGroupedPaymentTable(
+          groupedPaymentData,
+          filteredPaymentData,
+          "uploads"
+        )}
       {activeTab === "doctor" && renderTable(doctorMappingData, "DoctorMaster")}
       {activeTab === "discount" &&
         renderTable(specialDiscountData, "specialDiscountMaster")}

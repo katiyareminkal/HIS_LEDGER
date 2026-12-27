@@ -95,6 +95,7 @@ const handleGroupConfirm = async (group) => {
         paymentConfirmedByUsername: currentUserInfo.name,
         paymentConfirmedByUserUid: currentUserInfo.uid,
         paymentConfirmedAt: new Date(),
+        CONFIRMATION: 'yes', // ✅ Set CONFIRMATION field for FinalCheck page
       });
     });
 
@@ -146,17 +147,19 @@ const handleGroupConfirm = async (group) => {
 };
 
 const filteredData = useMemo(() => {
-  if (!startDate || !endDate) return data;
+  if (!startDate && !endDate) return data;
 
-  const start = new Date(startDate);
-  const end = new Date(endDate);
+  const start = startDate ? new Date(`${startDate}T00:00:00`) : null;
+  const end = endDate ? new Date(`${endDate}T23:59:59.999`) : null;
 
   return data.filter(doc => {
     const serial = doc['Visit Date Time'];
-    if (!serial) return false;
+    if (typeof serial !== 'number' || isNaN(serial)) return false;
 
     const visitDate = excelDateToJSDate(serial);
-    return visitDate >= start && visitDate <= end;
+    if (start && visitDate < start) return false;
+    if (end && visitDate > end) return false;
+    return true;
   });
 }, [data, startDate, endDate]);
 
@@ -184,15 +187,16 @@ const groupedData = useMemo(() => {
     }
 
     const group = map.get(doctor);
+    const sDisPayable = Number(row['sDisPayable'] || 0);
+    const approvedUserSDis = row.approved === true ? Number(row['userSDis'] || 0) : 0;
     group.documents.push(row);
-    group.totalPrice += row['Total Price'] || 0;
-    group.totalDiscount += row['Total Discount Amount'] || 0;
-    group.netPrice += row['Total Net Price'] || 0;
-    group.payable += row['sDisPayable'] || 0;
-    group.adjustment += row['userSDis'] || 0;
-    group.actualPayment += (row['userSDis'] ?? 0) + (row['sDisPayable'] ?? 0);
-    // 🔴 Use approvedPaymentAmount instead of paidAmount for confirmed payments
-    group.paidAmount += row['approvedPaymentAmount'] || 0;
+    group.totalPrice += Number(row['Total Price'] || 0);
+    group.totalDiscount += Number(row['Total Discount Amount'] || 0);
+    group.netPrice += Number(row['Total Net Price'] || 0);
+    group.payable += sDisPayable;
+    group.adjustment += Number(row['userSDis'] || 0);
+    group.actualPayment += approvedUserSDis + sDisPayable;
+    group.paidAmount += Number(row['approvedPaymentAmount'] || 0);
   }
 
   return Array.from(map.values());
@@ -204,137 +208,152 @@ const groupedData = useMemo(() => {
     fetchMatchedPayments();
   }, []);
 
-  if (loading) return <div className="p-4">Loading matched data...</div>;
-
- return (
-  <div className="p-4">
-  <div className="flex items-center justify-between mb-6">
-  <h2 className="text-2xl font-semibold text-gray-800">Payment Confirmation</h2>
-
-  <div className="flex items-center gap-2">
-    <input
-      type="date"
-      value={startDate}
-      onChange={(e) => setStartDate(e.target.value)}
-      className="border border-gray-300 rounded px-3 py-2 text-sm"
-      placeholder="Start Date"
-    />
-    <span className="text-gray-500">to</span>
-    <input
-      type="date"
-      value={endDate}
-      onChange={(e) => setEndDate(e.target.value)}
-      className="border border-gray-300 rounded px-3 py-2 text-sm"
-      placeholder="End Date"
-    />
-  </div>
-</div>
-
-  <div className="overflow-auto rounded-lg shadow-md">
-    <table className="min-w-full text-sm text-left text-gray-700 border border-gray-200">
-      <thead className="bg-gray-300 sticky top-0 z-10 drop-shadow-md">
-        <tr>
-          {[
-            '#', 'Referring Doctor',
-             'Total Price', 'Discount', 'Net Price', 'Payable Amount',
-            'Adjustment', 'Actual Payment Amount', 'PRO', 'Paid Amount',
-            'Payment Approved By', 'Payment Approved At', 'Confirm'
-          ].map((title, i) => (
-            <th
-              key={i}
-              className="px-3 py-2 border border-gray-200 font-medium text-gray-700 text-nowrap bg-gray-300"
-            >
-              {title}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {groupedData.map((group, idx) => {
-  const approvedAt = group.approvedAt?.toDate?.().toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
+  if (loading) {
+    return (
+      <div className="brand-card p-6 text-sm text-slate-500 flex items-center gap-2.5">
+        <span className="h-2.5 w-2.5 rounded-full bg-indigo-500 animate-ping" />
+        Loading approved payments...
+      </div>
+    );
+  }
 
   return (
-    <tr key={group.doctor} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}>
-      <td className="border px-3 py-2 text-center">{idx + 1}</td>
-      <td className="border px-3 py-2">{group.doctor}</td>
-      <td className="border px-3 py-2 text-right">{group.totalPrice}</td>
-      <td className="border px-3 py-2 text-right">{group.totalDiscount}</td>
-      <td className="border px-3 py-2 text-right">{group.netPrice}</td>
-      <td className="border px-3 py-2 text-right">{group.payable}</td>
-      <td className="border px-3 py-2 text-right">{group.adjustment}</td>
-      <td className="border px-3 py-2 text-right font-medium text-green-600">
-        {group.actualPayment}
-      </td>
-      <td className="border px-3 py-2">{group.PRO}</td>
-      <td className="border px-3 py-2 text-right">{group.paidAmount}</td>
-      <td className="border px-3 py-2">{group.approvedBy}</td>
-      <td className="border px-3 py-2">{approvedAt}</td>
-      <td className="border px-3 py-2 text-center">
-        <input
-          type="checkbox"
-          disabled={group.documents.every(d => d.paymentConfirmed) || updatingId === group.doctor}
-          onChange={() => handleGroupConfirm(group)}
-          className="w-4 h-4 accent-blue-500"
-        />
-      </td>
-    </tr>
-  );
-})}
+    <div className="space-y-6 pb-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Payment Confirmation</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Confirm approved doctor payouts and download referral payment advisories.
+          </p>
+        </div>
 
-        {data.length === 0 && (
-          <tr>
-            <td colSpan="19" className="text-center py-6 text-gray-500">
-              No matched approved payments found.
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
-  </div>
-  {showDownloadPopup && (
-  <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50">
-    <div className="bg-white p-6 rounded-lg shadow-lg w-[300px]">
-      <h3 className="text-lg font-semibold mb-4 text-gray-800">Download Payment Advisory?</h3>
-      <div className="flex justify-end space-x-4">
-        <button
-          onClick={() => {
-            setShowDownloadPopup(false);
-            setSelectedDocForDownload(null);
-          }}
-          className="px-4 py-2 rounded bg-gray-300 hover:bg-gray-400"
-        >
-          Cancel
-        </button>
-       <button
-  onClick={() => {
-    if (selectedDocForDownload && selectedDocForDownload.length) {
-      generateReferralInvoicePDF(selectedDocForDownload);
-    }
-    setShowDownloadPopup(false);
-    setSelectedDocForDownload(null);
-  }}
-  className="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700"
->
-  {console.log("selected doc for download", selectedDocForDownload)}
-  Download
-</button>
-
+        <div className="brand-card p-2.5 flex items-center gap-2">
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="brand-input py-1.5 text-xs"
+            placeholder="Start Date"
+          />
+          <span className="text-slate-400 text-xs font-medium">to</span>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="brand-input py-1.5 text-xs"
+            placeholder="End Date"
+          />
+        </div>
       </div>
+
+      <div className="brand-card overflow-hidden">
+        <div className="overflow-auto">
+          <table className="min-w-full text-sm text-left text-slate-700">
+            <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10">
+              <tr>
+                {[
+                  '#', 'Referring Doctor',
+                  'Total Price', 'Discount', 'Net Price', 'Payable Amount',
+                  'Adjustment', 'Actual Payment', 'PRO', 'Paid Amount',
+                  'Approved By', 'Approved At', 'Confirm'
+                ].map((title, i) => (
+                  <th
+                    key={i}
+                    className="px-3.5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap"
+                  >
+                    {title}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {groupedData.map((group, idx) => {
+                const approvedAt = group.approvedAt?.toDate?.().toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: true,
+                });
+
+                return (
+                  <tr key={group.doctor} className="hover:bg-indigo-50/40 transition-colors">
+                    <td className="px-3.5 py-3 text-center text-slate-500">{idx + 1}</td>
+                    <td className="px-3.5 py-3 font-semibold text-slate-900 whitespace-nowrap">{group.doctor}</td>
+                    <td className="px-3.5 py-3 text-right tabular-nums">₹{group.totalPrice.toLocaleString('en-IN')}</td>
+                    <td className="px-3.5 py-3 text-right tabular-nums text-slate-500">₹{group.totalDiscount.toLocaleString('en-IN')}</td>
+                    <td className="px-3.5 py-3 text-right tabular-nums">₹{group.netPrice.toLocaleString('en-IN')}</td>
+                    <td className="px-3.5 py-3 text-right tabular-nums">₹{group.payable.toLocaleString('en-IN')}</td>
+                    <td className="px-3.5 py-3 text-right tabular-nums">₹{group.adjustment.toLocaleString('en-IN')}</td>
+                    <td className="px-3.5 py-3 text-right font-bold tabular-nums text-emerald-700">
+                      ₹{group.actualPayment.toLocaleString('en-IN')}
+                    </td>
+                    <td className="px-3.5 py-3 whitespace-nowrap">{group.PRO}</td>
+                    <td className="px-3.5 py-3 text-right font-semibold tabular-nums text-slate-900">
+                      ₹{group.paidAmount.toLocaleString('en-IN')}
+                    </td>
+                    <td className="px-3.5 py-3 text-slate-600">{group.approvedBy}</td>
+                    <td className="px-3.5 py-3 text-slate-500 whitespace-nowrap text-xs">{approvedAt}</td>
+                    <td className="px-3.5 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        disabled={group.documents.every(d => d.paymentConfirmed) || updatingId === group.doctor}
+                        onChange={() => handleGroupConfirm(group)}
+                        className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {groupedData.length === 0 && (
+                <tr>
+                  <td colSpan="13" className="text-center py-10 text-sm text-slate-500">
+                    No matched approved payments found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {showDownloadPopup && (
+        <div className="fixed inset-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm z-50 p-4">
+          <div className="brand-card p-6 shadow-2xl w-full max-w-sm">
+            <h3 className="text-base font-bold text-slate-900 mb-1">Download Payment Advisory?</h3>
+            <p className="text-xs text-slate-500 mb-5">
+              Payment has been confirmed. Would you like to export the referral invoice PDF?
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                onClick={() => {
+                  setShowDownloadPopup(false);
+                  setSelectedDocForDownload(null);
+                }}
+                className="brand-btn-secondary px-4 py-2 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  if (selectedDocForDownload && selectedDocForDownload.length) {
+                    generateReferralInvoicePDF(selectedDocForDownload);
+                  }
+                  setShowDownloadPopup(false);
+                  setSelectedDocForDownload(null);
+                }}
+                className="brand-btn-primary px-4 py-2 text-sm"
+              >
+                Download PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
-  </div>
-)}
-
-</div>
-
-
-);
+  );
 
 
 };

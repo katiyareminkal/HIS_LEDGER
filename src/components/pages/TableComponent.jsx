@@ -101,37 +101,40 @@ const TableComponent = ({
   const selectStyles = {
     control: (base, state) => ({
       ...base,
-      minHeight: "40px",
-      fontSize: "14px",
-      border: "2px solid #e5e7eb",
+      minHeight: "34px",
+      fontSize: "12px",
+      border: "1px solid #cbd5e1",
       borderRadius: "8px",
-      boxShadow: state.isFocused ? "0 0 0 3px rgba(59, 130, 246, 0.1)" : "none",
-      "&:hover": { borderColor: "#3b82f6" },
+      backgroundColor: "#ffffff",
+      boxShadow: state.isFocused ? "0 0 0 3px rgba(79, 70, 229, 0.14)" : "none",
+      borderColor: state.isFocused ? "#4f46e5" : "#cbd5e1",
+      "&:hover": { borderColor: "#4f46e5" },
     }),
     option: (base, state) => ({
       ...base,
-      fontSize: "14px",
-      padding: "12px 16px",
+      fontSize: "12px",
+      padding: "8px 12px",
       backgroundColor: state.isSelected
-        ? "#3b82f6"
+        ? "#4f46e5"
         : state.isFocused
-        ? "#eff6ff"
+        ? "#eef2ff"
         : "white",
-      color: state.isSelected ? "white" : "#374151",
+      color: state.isSelected ? "white" : "#1e293b",
     }),
     menu: (base) => ({
       ...base,
       zIndex: 9999,
-      borderRadius: "8px",
+      borderRadius: "10px",
+      border: "1px solid #e2e8f0",
       boxShadow:
-        "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)",
+        "0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.08)",
     }),
     menuPortal: (base) => ({ ...base, zIndex: 9999 }),
   };
 
   // Render table header
   const renderHeader = () => (
-    <thead className="bg-gradient-to-r from-slate-700 to-slate-800 sticky top-0 z-40">
+    <thead className="bg-slate-900 sticky top-0 z-30">
       <tr>
         {columns.map((col) => {
           const hasActiveFilter = filters?.[col.key]?.length > 0;
@@ -145,30 +148,28 @@ const TableComponent = ({
           return (
             <th
               key={col.key}
-              className={`px-4 py-4 text-left font-semibold text-white text-sm border-r border-slate-600 last:border-r-0 transition-all duration-300 ${
+              className={`px-3.5 py-3 text-left font-semibold text-[11px] uppercase tracking-wider border-r border-slate-800 last:border-r-0 whitespace-nowrap transition-colors ${
                 hasActiveFilter
-                  ? "bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg"
-                  : ""
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-200"
               }`}
             >
-              <div className="flex items-center justify-between min-w-0">
-                <span className="truncate font-medium tracking-wide">
-                  {col.label}
-                </span>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="whitespace-nowrap">{col.label}</span>
                 {!isActionColumn && (
-                  <div className="flex items-center gap-2 ml-3 flex-shrink-0">
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
                     <button
                       onClick={() => handleSort(col.key)}
-                      className="transition-all duration-200 hover:scale-110"
+                      className="text-slate-400 hover:text-white transition"
                       title={`Sort by ${col.label}`}
                     >
                       {getSortIcon(col.key)}
                     </button>
                     <Filter
-                      className={`w-4 h-4 cursor-pointer transition-all duration-200 ${
+                      className={`w-3.5 h-3.5 cursor-pointer transition ${
                         hasActiveFilter
-                          ? "text-blue-200 hover:text-white drop-shadow-md"
-                          : "text-slate-300 hover:text-white"
+                          ? "text-white"
+                          : "text-slate-400 hover:text-white"
                       }`}
                       onClick={() => handleFilterClick(col.key)}
                       title={`Filter by ${col.label}`}
@@ -265,10 +266,10 @@ const TableComponent = ({
           className={`inline-flex items-center px-4 py-2 rounded-lg font-medium text-sm shadow-md transform hover:scale-[1.02] transition-all duration-200 
             ${
               tab === "matched"
-                ? "bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white"
+                ? "bg-green-600 hover:bg-green-700 text-white"
                 : isFlagged
-                ? "bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 text-white"
-                : "bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white"
+                ? "bg-red-600 hover:bg-red-700 text-white"
+                : "bg-blue-600 hover:bg-blue-700 text-white"
             }`}
         >
           {isFlagged ? (
@@ -326,7 +327,7 @@ const TableComponent = ({
         <tr
           key={doc.id}
           className={`
-    hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 transition-all duration-200
+    hover:bg-blue-50/70 transition-all duration-200
     ${
       doc.rejected
         ? "bg-red-100"
@@ -434,22 +435,22 @@ const TableComponent = ({
           <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
             {doc["Visit Description"]}
           </td>
-          <td className="px-4 py-3 text-sm font-semibold text-green-700 border-r border-gray-100">
-            ₹{doc["Total Price"]}
+          <td className="px-3.5 py-2.5 text-xs font-semibold text-emerald-700 border-r border-slate-100 whitespace-nowrap tabular-nums text-right">
+            ₹{Math.round(Number(doc["Total Price"] || 0)).toLocaleString("en-IN")}
           </td>
-          <td className="px-4 py-3 text-sm font-semibold text-red-600 border-r border-gray-100">
-            ₹{Math.floor(doc["Total Discount Amount"] || 0)}
+          <td className="px-3.5 py-2.5 text-xs font-semibold text-rose-600 border-r border-slate-100 whitespace-nowrap tabular-nums text-right">
+            ₹{Math.floor(Number(doc["Total Discount Amount"] || 0)).toLocaleString("en-IN")}
           </td>
-          <td className="px-4 py-3 text-sm font-semibold text-blue-700 border-r border-gray-100">
-            ₹{Math.floor(doc["Total Net Price"] || 0)}
+          <td className="px-3.5 py-2.5 text-xs font-semibold text-indigo-700 border-r border-slate-100 whitespace-nowrap tabular-nums text-right">
+            ₹{Math.floor(Number(doc["Total Net Price"] || 0)).toLocaleString("en-IN")}
           </td>
-          <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
-            {doc["INCENTIVE_GROUP"]}
+          <td className="px-3.5 py-2.5 text-xs text-slate-700 border-r border-slate-100 whitespace-nowrap text-center font-medium">
+            {doc["INCENTIVE_GROUP"] || "-"}
           </td>
-          <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
-            ₹{doc.discountPrice === null ? "0" : doc.discountPrice}
+          <td className="px-3.5 py-2.5 text-xs text-slate-700 border-r border-slate-100 whitespace-nowrap tabular-nums text-right">
+            ₹{Number(doc.discountPrice || 0).toLocaleString("en-IN")}
           </td>
-          <td className="px-4 py-3 text-sm text-gray-700 border-r border-gray-100">
+          <td className="px-3.5 py-2.5 text-xs text-slate-800 font-semibold border-r border-slate-100 whitespace-nowrap tabular-nums text-right">
             {activeTab === "self" ? (
               <input
                 type="number"
@@ -460,11 +461,11 @@ const TableComponent = ({
                     [doc.id]: e.target.value,
                   }))
                 }
-                className="w-24 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                className="brand-input w-24 py-1 text-xs text-right"
                 placeholder="0"
               />
             ) : (
-              <>₹{Math.floor(doc.sDisPayable === null ? 0 : doc.sDisPayable)}</>
+              <>₹{Math.floor(Number(doc.sDisPayable || 0)).toLocaleString("en-IN")}</>
             )}
           </td>
           {["matched", "delayCashier", "delayProToDoctor"].includes(
@@ -513,52 +514,55 @@ const TableComponent = ({
                 {renderDate(date)}
               </td>
               {activeTab === "matched" && (
-                <td className="px-4 py-3 border-r border-gray-100 relative z-50">
-                  <Select
-                    className="text-sm w-64"
-                    classNamePrefix="react-select"
-                    styles={selectStyles}
-                    menuPortalTarget={document.body}
-                    options={assigningDoctors.map((doctor) => ({
-                      label: doctor.name,
-                      value: doctor.assignId,
-                    }))}
-                    value={
-                      // 1️⃣ First preference: local state mapping
-                      selectedAssigningDoctorMapping[doc.id]
-                        ? {
-                            label:
-                              assigningDoctors.find(
-                                (d) =>
-                                  d.assignId ===
-                                  selectedAssigningDoctorMapping[doc.id]
-                              )?.name || "",
-                            value: selectedAssigningDoctorMapping[doc.id],
-                          }
-                        : // 2️⃣ Fallback: Firestore saved values
-                        doc.assigningDoctorId
-                        ? {
-                            label: doc.assigningDoctorName || "",
-                            value: doc.assigningDoctorId,
-                          }
-                        : null
-                    }
-                    onChange={(option) =>
-                      handleAssigningDoctorChange(doc.id, option?.value || "")
-                    }
-                    placeholder="Select Doctor"
-                    isClearable
-                    menuPosition="fixed"
-                  />
-                  <button
-                    className="ml-2 px-2 py-1 border rounded text-sm"
-                    onClick={() => {
-                      setLatestAssignId(calculateLatestAssignId());
-                      setShowAddDoctorModal(true);
-                    }}
-                  >
-                    + Add Doctor
-                  </button>
+                <td className="px-3.5 py-2.5 border-r border-slate-100">
+                  <div className="flex items-center gap-2 min-w-[270px]">
+                    <div className="flex-1 min-w-[175px]">
+                      <Select
+                        className="text-xs"
+                        classNamePrefix="react-select"
+                        styles={selectStyles}
+                        menuPortalTarget={document.body}
+                        options={assigningDoctors.map((doctor) => ({
+                          label: doctor.name,
+                          value: doctor.assignId,
+                        }))}
+                        value={
+                          selectedAssigningDoctorMapping[doc.id]
+                            ? {
+                                label:
+                                  assigningDoctors.find(
+                                    (d) =>
+                                      d.assignId ===
+                                      selectedAssigningDoctorMapping[doc.id]
+                                  )?.name || "",
+                                value: selectedAssigningDoctorMapping[doc.id],
+                              }
+                            : doc.assigningDoctorId
+                            ? {
+                                label: doc.assigningDoctorName || "",
+                                value: doc.assigningDoctorId,
+                              }
+                            : null
+                        }
+                        onChange={(option) =>
+                          handleAssigningDoctorChange(doc.id, option?.value || "")
+                        }
+                        placeholder="Select Doctor"
+                        isClearable
+                        menuPosition="fixed"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="brand-btn-secondary px-2.5 py-1.5 text-[11px] whitespace-nowrap flex-shrink-0"
+                      onClick={() => {
+                        setLatestAssignId(calculateLatestAssignId());
+                        setShowAddDoctorModal(true);
+                      }}
+                    >
+                      + Add
+                    </button>
+                  </div>
                 </td>
               )}
               <td className="sticky right-0 bg-white px-4 py-3 shadow-md z-10">
@@ -715,7 +719,7 @@ const TableComponent = ({
                     />
                     <div className="flex gap-2">
                       <button
-                        className="px-4 py-2 text-sm bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-lg hover:from-gray-700 hover:to-gray-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                        className="px-4 py-2 text-sm bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-all duration-200 flex items-center"
                         onClick={() => openAddNewModal(doc)}
                       >
                         <svg
@@ -735,7 +739,7 @@ const TableComponent = ({
                       </button>
                       {selectedMapping[doc.id] && (
                         <button
-                          className="px-4 py-2 text-sm bg-gradient-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                          className="px-4 py-2 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all duration-200 flex items-center"
                           onClick={() => handleApplyMapping(doc)}
                         >
                           <svg
@@ -791,7 +795,7 @@ const TableComponent = ({
                     />
                     <div className="flex gap-2">
                       <button
-                        className="px-4 py-2 text-sm bg-gradient-to-r from-gray-600 to-gray-700 text-white rounded-lg hover:from-gray-700 hover:to-gray-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                        className="px-4 py-2 text-sm bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-all duration-200 flex items-center"
                         onClick={() => openAddNewDoctorModal(doc)}
                       >
                         <svg
@@ -811,7 +815,7 @@ const TableComponent = ({
                       </button>
                       {selectedDoctorMapping[doc.id] && (
                         <button
-                          className="px-4 py-2 text-sm bg-gradient-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 transform hover:scale-[1.02] transition-all duration-200 flex items-center"
+                          className="px-4 py-2 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all duration-200 flex items-center"
                           onClick={() => handleApplyDoctorMapping(doc)}
                         >
                           <svg
@@ -841,49 +845,45 @@ const TableComponent = ({
     });
 
   return (
-    <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden">
-      {/* Header Section */}
-      <div className="bg-gradient-to-r from-slate-50 to-gray-50 p-6 border-b border-gray-200">
+    <div className="brand-card overflow-hidden">
+      {/* Compact Header Bar */}
+      <div className="bg-slate-50/80 px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs font-medium text-slate-500">
+          Showing{" "}
+          <span className="font-bold text-slate-800">
+            {Math.min(visibleCount, filteredData.length)}
+          </span>{" "}
+          of{" "}
+          <span className="font-bold text-slate-800">{filteredData.length}</span>{" "}
+          records
+        </div>
         {["unmatched", "unmatchedDoctor"].includes(activeTab) && (
           <button
             onClick={downloadUnmatchedSummary}
-            className="inline-flex items-center px-6 py-3 rounded-lg bg-black text-white font-medium shadow-md hover: transform hover:scale-[1.02] transition-all duration-200"
+            className="brand-btn-primary inline-flex items-center gap-2 px-4 py-1.5 text-xs"
           >
-            <Download className="w-5 h-5 mr-3" />
+            <Download className="w-3.5 h-3.5" />
             Download Unmatched Data
           </button>
         )}
       </div>
 
       {/* Table Container */}
-      <div className="overflow-auto max-h-[600px] scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-gray-100">
+      <div className="overflow-auto max-h-[620px]">
         <table className="w-full">
           {renderHeader()}
-          <tbody className="bg-white divide-y divide-gray-100">
+          <tbody className="bg-white divide-y divide-slate-100">
             {filteredData.length === 0 ? renderNoData() : renderRows()}
             {visibleCount < filteredData.length && (
               <tr>
                 <td
                   colSpan={columns.length}
-                  className="text-center py-8 bg-gray-50/50"
+                  className="text-center py-6 bg-slate-50/60"
                 >
                   <button
                     onClick={() => setVisibleCount((prev) => prev + 20)}
-                    className="inline-flex items-center px-6 py-3 rounded-lg bg-gradient-to-r from-indigo-600 to-indigo-700 text-white font-medium shadow-md hover:from-indigo-700 hover:to-indigo-800 transform hover:scale-[1.02] transition-all duration-200"
+                    className="brand-btn-secondary inline-flex items-center gap-2 px-5 py-2 text-xs"
                   >
-                    <svg
-                      className="w-5 h-5 mr-2"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M19 9l-7 7-7-7"
-                      />
-                    </svg>
                     Load More ({filteredData.length - visibleCount} remaining)
                   </button>
                 </td>

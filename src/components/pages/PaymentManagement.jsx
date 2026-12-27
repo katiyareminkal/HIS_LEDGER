@@ -25,6 +25,7 @@ const PaymentManagement = () => {
   const [endDate, setEndDate] = useState('');
   const [excludedRows, setExcludedRows] = useState({});
   const [remarks, setRemarks] = useState({});
+  const [loading, setLoading] = useState(true);
 
 
   const [currentUserInfo, setCurrentUserInfo] = useState({
@@ -60,46 +61,17 @@ const PaymentManagement = () => {
 
     useEffect(() => {
     const fetchData = async () => {
+      try {
+      setLoading(true);
       const snap = await getDocs(collection(db, 'uploads'));
       const rows = snap.docs
         .map(d => ({ 
           id: d.id, 
           ...d.data(),
-          // Keep paidAmount as is - don't reset when rejected
-          // approvedPaymentAmount field now tracks approved payments separately
         }))
         .filter(d => d.processedStatus === 'matched');
   
-      let totalRecords = rows.length;
-      let fullyMatchedWithDiscount = 0;
-      let fullyMatchedDiscountNull = 0;
-      let unmatched = 0;
-  
-      const result = [];
-  
-      rows.forEach(doc => {
-        const items = doc.discountDetails || [];
-  
-        if (items.length === 0) {
-          unmatched++;
-          return;
-        }
-  
-        if (doc.discountPrice === null) {
-          fullyMatchedDiscountNull++;
-        } else {
-          fullyMatchedWithDiscount++;
-        }
-  
-        result.push(doc);
-      });
-  
-      console.log('========== BREAKUP ==========');
-      console.log(`🗂️ Total Records in uploads (matched): ${totalRecords}`);
-      console.log(`✅ Fully Matched (Discount Found): ${fullyMatchedWithDiscount}`);
-      console.log(`⚠️ Fully Matched (Discount NULL): ${fullyMatchedDiscountNull}`);
-      console.log(`❌ Unmatched (No discountDetails): ${unmatched}`);
-      console.log('=============================');
+      const result = rows.filter(doc => (doc.discountDetails || []).length > 0);
   
       setData(result);
   
@@ -121,8 +93,13 @@ const PaymentManagement = () => {
       const proSnap = await getDocs(collection(db, 'PRO'));
       const names = proSnap.docs
         .map(doc => doc.data().name)
-        //.filter(name => name && name.toUpperCase() !== 'SELF');
+        .filter(Boolean);
       setProNames(names);
+      } catch (err) {
+        console.error('Error fetching payment management data:', err);
+      } finally {
+        setLoading(false);
+      }
     };
   
     fetchData();
@@ -205,6 +182,7 @@ const PaymentManagement = () => {
 
       positiveDifferenceRows = filtered
         .filter(doc => filteredDoctors.includes(doc['Doctor']))
+        .filter(doc => doc['paid approved'] !== true)
         .filter(doc => {
           const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
           return difference > 0 && !excludedRows[doc.id];
@@ -213,6 +191,7 @@ const PaymentManagement = () => {
       // PRO-only allocation: Allocate to all rows matching PRO
       positiveDifferenceRows = filtered
         .filter(doc => doc.PRO === selectedPro || (rowPros[doc.id] && rowPros[doc.id] === selectedPro))
+        .filter(doc => doc['paid approved'] !== true)
         .filter(doc => {
           const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
           return difference > 0 && !excludedRows[doc.id];
@@ -228,7 +207,7 @@ const PaymentManagement = () => {
       const totalPayable = doc.approved
         ? (Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0))
         : Number(doc.sDisPayable || 0);
-      const alreadyPaid = Number(doc.paidAmount || 0);
+      const alreadyPaid = Number(doc.approvedPaymentAmount || 0) + Number(doc.paidAmount || 0);
       const balance = Math.floor(totalPayable - alreadyPaid); // Match UI rounding
       return balance > 0 ? sum + balance : sum;
     }, 0);
@@ -256,7 +235,7 @@ const PaymentManagement = () => {
       const totalPayable = doc.approved
         ? (Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0))
         : Number(doc.sDisPayable || 0);
-      const alreadyPaid = Number(doc.paidAmount || 0);
+      const alreadyPaid = Number(doc.approvedPaymentAmount || 0) + Number(doc.paidAmount || 0);
       const balance = Math.floor(totalPayable - alreadyPaid); // Match UI rounding
 
       if (balance <= 0) continue;
@@ -311,10 +290,10 @@ const PaymentManagement = () => {
     }
 
     const totalSDisPayable = changedRows.reduce((sum, doc) => {
-      const sDis = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-      const existingPaid = Number(doc.paidAmount || 0);
-      const balance = sDis - existingPaid;
-      return sum + balance;
+      const sDis = doc.approved ? (Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)) : Number(doc.sDisPayable || 0);
+      const existingApproved = Number(doc.approvedPaymentAmount || 0);
+      const balance = sDis - existingApproved;
+      return sum + Math.max(balance, 0);
     }, 0);
 
     const totalEnteredPaidAmount = changedRows.reduce((sum, doc) => {
@@ -329,9 +308,9 @@ const PaymentManagement = () => {
 
     changedRows.forEach(doc => {
       const amountPaid = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
-      const existingPaid = Number(doc.paidAmount || 0);
-      const sDis = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
-      const balance = sDis - existingPaid;
+      const existingApproved = Number(doc.approvedPaymentAmount || 0);
+      const sDis = doc.approved ? (Number(doc.userSDis || 0) + Number(doc.sDisPayable || 0)) : Number(doc.sDisPayable || 0);
+      const balance = sDis - existingApproved;
 
       if (amountPaid < 0 || (balance < 0 && amountPaid !== 0)) {
         hasInvalidAllocation = true;
@@ -347,7 +326,7 @@ const PaymentManagement = () => {
 
       batch.update(docRef(db, 'uploads', doc.id), {
         PRO: rowPros[doc.id] || doc.PRO || null,
-        paidAmount: existingPaid + amountPaid,
+        paidAmount: amountPaid,
         paymentRemarks: paymentRemark,
         'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
         'paid approved': amountPaid > 0 ? false : null,
@@ -364,7 +343,7 @@ const PaymentManagement = () => {
       return;
     }
 
-    if (batch._mutations.length === 0) {
+    if (updatedDocIds.length === 0) {
       alert('No valid changes to save');
       setChangesPending(false);
       return;
@@ -382,7 +361,7 @@ const PaymentManagement = () => {
         return {
           ...doc,
           PRO: rowPros[doc.id] || doc.PRO || null,
-          paidAmount: (doc.paidAmount || 0) + amountPaid,
+          paidAmount: amountPaid,
           paymentRemarks: paymentRemark,
           'paid amount added at': amountPaid > 0 ? new Date().toISOString() : null,
           'paid approved': amountPaid > 0 ? false : null,
@@ -407,19 +386,20 @@ const PaymentManagement = () => {
 
   const handleSaveSingleRow = async (doc) => {
     const enteredAmount = parseFloat(editing[`amountPaid_${doc.id}`]) || 0;
-    const existingPaid = Number(doc.paidAmount || 0);
-    const amountPaid = existingPaid + enteredAmount;
+    // ✅ FIX: Don't add to existing paidAmount - just use the new entered amount
+    // After approval, paidAmount is reset to 0 and moved to approvedPaymentAmount
+    const amountPaid = enteredAmount;
     const difference = doc.approved
       ? (doc.userSDis || 0) + (doc.sDisPayable || 0)
       : doc.sDisPayable || 0;
   
-    const proName = rowPros[doc.id];
+    const proName = rowPros[doc.id] || doc.PRO;
     const paymentRemark = remarks[doc.id] ?? doc.paymentRemarks ?? '';
     
     // If this was a rejected payment and now has a new amount, remove rejected status
     const wasRejected = doc.rejected === true;
   
-    // 🔴 FIX: Balance should subtract BOTH approved and pending payments
+    // ✅ Balance should subtract BOTH approved and pending payments
     const approvedAmount = Number(doc.approvedPaymentAmount || 0);
     const balanceAmount = Math.floor(difference - approvedAmount - Number(doc.paidAmount || 0));
   
@@ -604,54 +584,56 @@ const PaymentManagement = () => {
     );
 
     return (
-      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => setShowFilterPopup(false)}>
-        <div className="bg-white p-4 rounded-lg shadow-lg w-1/3 min-w-[300px] max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-semibold">Filter by {selectedColumn}</h3>
-            <button onClick={() => setShowFilterPopup(false)} className="text-gray-500 hover:text-gray-700">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setShowFilterPopup(false)}>
+        <div className="brand-card p-5 shadow-2xl w-full max-w-sm max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <div className="flex justify-between items-center mb-3">
+            <h3 className="text-sm font-bold text-slate-900">Filter by {selectedColumn}</h3>
+            <button onClick={() => setShowFilterPopup(false)} className="text-slate-400 hover:text-slate-700">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
           </div>
-          <div className="mb-4">
+          <div className="mb-3">
             <input
               type="text"
-              placeholder="Search..."
+              placeholder="Search values..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full p-2 border rounded text-sm"
+              className="brand-input w-full py-2 text-xs"
             />
           </div>
-          <button onClick={handleApplyFilter} className="mt-4 px-4 py-2 bg-black text-white rounded hover:bg-black">
-            Apply
-          </button>
-          <div className="mb-4">
-            <label className="flex items-center">
+          <div className="mb-2.5">
+            <label className="flex items-center text-xs font-semibold text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={allSelected}
                 onChange={(e) => handleSelectAll(e.target.checked)}
-                className="mr-2 h-4 w-4"
+                className="mr-2 h-4 w-4 accent-indigo-600"
               />
               <span>{allSelected ? 'Deselect All' : 'Select All'}</span>
             </label>
           </div>
-          {filteredOptions.length === 0 ? (
-            <p className="text-gray-500">No options available</p>
-          ) : (
-            filteredOptions.map(opt => (
-              <div key={opt.value} className="flex items-center py-1">
-                <input
-                  type="checkbox"
-                  checked={opt.selected}
-                  onChange={(e) => handleFilterChange(opt.value, e.target.checked)}
-                  className="mr-2 h-4 w-4"
-                />
-                <span className="truncate">{opt.value}</span>
-              </div>
-            ))
-          )}
+          <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg p-2.5 space-y-1.5">
+            {filteredOptions.length === 0 ? (
+              <p className="text-xs text-slate-400 py-2 text-center">No options available</p>
+            ) : (
+              filteredOptions.map(opt => (
+                <label key={opt.value} className="flex items-center text-xs text-slate-700 cursor-pointer py-0.5">
+                  <input
+                    type="checkbox"
+                    checked={opt.selected}
+                    onChange={(e) => handleFilterChange(opt.value, e.target.checked)}
+                    className="mr-2 h-4 w-4 accent-indigo-600"
+                  />
+                  <span className="truncate">{opt.value}</span>
+                </label>
+              ))
+            )}
+          </div>
+          <button onClick={handleApplyFilter} className="brand-btn-primary mt-4 w-full py-2 text-xs">
+            Apply Filter
+          </button>
         </div>
       </div>
     );
@@ -756,46 +738,56 @@ const doctorFilteredData = useMemo(() => {
     };
   
     return (
-      <div className="mt-6 bg-white rounded-lg shadow-lg overflow-hidden border border-gray-200">
-        <div className="overflow-auto max-h-[700px]">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gradient-to-r from-gray-50 to-gray-100 sticky top-0 z-10">
-              <tr>
+      <div className="brand-card overflow-hidden">
+        {/* Compact Status & Row Count Bar */}
+        <div className="bg-slate-50/80 px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-medium text-slate-500">
+            Showing <span className="font-bold text-slate-800">{Math.min(visibleRows, filtered.length)}</span> of{' '}
+            <span className="font-bold text-slate-800">{filtered.length}</span> payable records
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+              Approved
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+              Pending Approval
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+              Rejected
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-auto max-h-[640px]">
+          <table className="min-w-full border-separate border-spacing-0 text-xs">
+            <thead className="bg-slate-900 sticky top-0 z-20">
+              <tr className="text-[11px] font-semibold uppercase tracking-wider text-slate-200">
                 {selectedPro && (
-                  <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200">
-                    <div className="flex items-center justify-center">
-                      <span>Exclude</span>
-                    </div>
+                  <th className="px-3 py-3 text-center border-r border-slate-800 whitespace-nowrap">
+                    Exclude
                   </th>
                 )}
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200">
-                  <div className="flex items-center justify-between">
-                    <span>Sr.No</span>
-                  </div>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap">
+                  Sr.No
                 </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[100px]">
-                  <div className="flex items-center justify-between">
-                    <span>Date</span>
-                  </div>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap min-w-[140px]">
+                  Date
                 </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[100px]">
-                  <div className="flex items-center justify-between">
-                    <span>Visit ID</span>
-                  </div>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap">
+                  Visit ID
                 </th>
-                <th className={`px-4 py-4 text-left text-xs font-semibold uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[140px] transition-all duration-200 ${
-                  hasActiveFilter('Patient Name') 
-                    ? 'bg-blue-50 text-blue-700' 
-                    : 'text-gray-700'
+                <th className={`px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap min-w-[140px] transition-colors ${
+                  hasActiveFilter('Patient Name') ? 'bg-indigo-600 text-white' : ''
                 }`}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span>Patient Name</span>
                     <svg
                       onClick={() => handleFilterClick('Patient Name')}
-                      className={`w-4 h-4 cursor-pointer ml-2 transition-all duration-200 ${
-                        hasActiveFilter('Patient Name')
-                          ? 'text-blue-600 hover:text-blue-800 scale-110'
-                          : 'text-gray-500 hover:text-gray-700'
+                      className={`w-3.5 h-3.5 cursor-pointer transition ${
+                        hasActiveFilter('Patient Name') ? 'text-white' : 'text-slate-400 hover:text-white'
                       }`}
                       xmlns="http://www.w3.org/2000/svg"
                       fill="none"
@@ -806,19 +798,15 @@ const doctorFilteredData = useMemo(() => {
                     </svg>
                   </div>
                 </th>
-                <th className={`px-4 py-4 text-left text-xs font-semibold uppercase tracking-wider border-r border-gray-200 min-w-[120px] transition-all duration-200 ${
-                  hasActiveFilter('Doctor') 
-                    ? 'bg-blue-50 text-blue-700' 
-                    : 'text-gray-700'
+                <th className={`px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap min-w-[140px] transition-colors ${
+                  hasActiveFilter('Doctor') ? 'bg-indigo-600 text-white' : ''
                 }`}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span>Doctor</span>
                     <svg
                       onClick={() => handleFilterClick('Doctor')}
-                      className={`w-4 h-4 cursor-pointer ml-2 transition-all duration-200 ${
-                        hasActiveFilter('Doctor')
-                          ? 'text-blue-600 hover:text-blue-800 scale-110'
-                          : 'text-gray-500 hover:text-gray-700'
+                      className={`w-3.5 h-3.5 cursor-pointer transition ${
+                        hasActiveFilter('Doctor') ? 'text-white' : 'text-slate-400 hover:text-white'
                       }`}
                       xmlns="http://www.w3.org/2000/svg"
                       fill="none"
@@ -829,115 +817,65 @@ const doctorFilteredData = useMemo(() => {
                     </svg>
                   </div>
                 </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[110px]">
-                  <div className="flex items-center justify-between">
-                    <span>Billable Items</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[100px]">
-                  <div className="flex items-center justify-between">
-                    <span>Procedure</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[80px]">
-                  <div className="flex items-center justify-end">
-                    <span>Price</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[70px]">
-                  <div className="flex items-center justify-end">
-                    <span>Discount</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[80px]">
-                  <div className="flex items-center justify-end">
-                    <span>Net</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[110px]">
-                  <div className="flex items-center justify-between">
-                    <span>Doctor Group</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[100px]">
-                  <div className="flex items-center justify-end">
-                    <span>S. Dis Master</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[100px]">
-                  <div className="flex items-center justify-end">
-                    <span>S. Dis Payable</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[90px]">
-                  <div className="flex items-center justify-end">
-                    <span>Adjustment</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[110px]">
-                  <div className="flex items-center justify-end">
-                    <span>Payable Amount</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap min-w-[110px]">
-                  <div className="flex items-center justify-end">
-                    <span>Balance Amount</span>
-                  </div>
-                </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[140px]">
-                  PRO
-                </th>
-                <th className="px-4 py-4 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[120px]">
-                  Amount Paid
-                </th>
-                <th className="px-4 py-4 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-200 min-w-[140px]">
-                Payment Remarks
-                 </th>
-
-                <th className="px-4 py-4 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider min-w-[80px]">
-                  Action
-                </th>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap">Billable Items</th>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap">Procedure</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">Price</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">Discount</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">Net</th>
+                <th className="px-3 py-3 text-center border-r border-slate-800 whitespace-nowrap">Group</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">S. Dis Master</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">S. Dis Payable</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">Adjustment</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">Payable Amt</th>
+                <th className="px-3 py-3 text-right border-r border-slate-800 whitespace-nowrap">Balance Amt</th>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap min-w-[160px]">PRO</th>
+                <th className="px-3 py-3 text-center border-r border-slate-800 whitespace-nowrap min-w-[110px]">Amount Paid</th>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap min-w-[150px]">Payment Remarks</th>
+                <th className="px-3 py-3 text-left border-r border-slate-800 whitespace-nowrap min-w-[140px]">Rejection Remark</th>
+                <th className="sticky right-0 bg-slate-900 px-3 py-3 text-center border-l border-slate-800 whitespace-nowrap z-30">Action</th>
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
+            <tbody className="bg-white">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={selectedPro ? 20 : 19} className="px-6 py-12 text-center">
+                  <td colSpan={selectedPro ? 22 : 21} className="px-6 py-12 text-center">
                     <div className="flex flex-col items-center">
-                      <svg className="w-12 h-12 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                      <p className="text-lg font-medium text-gray-500">No data found</p>
-                      <p className="text-sm text-gray-400 mt-1">Try adjusting your filters or search criteria</p>
+                      <p className="text-sm font-semibold text-slate-600">No payable records found</p>
+                      <p className="text-xs text-slate-400 mt-1">Try adjusting your date range, PRO, or column filters.</p>
                     </div>
                   </td>
                 </tr>
               ) : (
                 filtered.slice(0, visibleRows).map((doc, index) => {
-                  const difference = doc.approved ? (doc.userSDis || 0) + (doc.sDisPayable || 0) : doc.sDisPayable || 0;
+                  const difference = doc.approved ? (Number(doc.userSDis || 0)) + (Number(doc.sDisPayable || 0)) : Number(doc.sDisPayable || 0);
+                  const balance = Math.floor(difference - Number(doc.approvedPaymentAmount || 0) - Number(doc.paidAmount || 0));
                   const amountPaid = editing[`amountPaid_${doc.id}`] ?? doc.paidAmount ?? '';
                   const date = doc['Visit Date Time']
                     ? excelDateToString(doc['Visit Date Time'])
                     : '';
-                  
+                  const currentPro = (rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO ?? '');
+                  const proChanged = currentPro && doc.PRO && currentPro !== doc.PRO;
+
                   let rowBgColor = '';
-                  if(doc['rejected']==true){
-                    rowBgColor = 'bg-red-50 hover:bg-red-100';
-                  }
-                  else{
-                  if (doc['paid approved'] === true) {
-                    rowBgColor = 'bg-green-50 hover:bg-green-100';
+                  let stickyBg = '';
+                  if (doc['rejected'] === true) {
+                    rowBgColor = 'bg-rose-50/70 hover:bg-rose-50';
+                    stickyBg = 'bg-rose-50';
+                  } else if (doc['paid approved'] === true) {
+                    rowBgColor = 'bg-emerald-50/60 hover:bg-emerald-50';
+                    stickyBg = 'bg-emerald-50';
                   } else if (doc['paid approved'] === false) {
-                    rowBgColor = 'bg-yellow-50 hover:bg-yellow-100';
+                    rowBgColor = 'bg-amber-50/70 hover:bg-amber-50';
+                    stickyBg = 'bg-amber-50';
                   } else {
-                    rowBgColor = index % 2 === 0 ? 'bg-white hover:bg-gray-50' : 'bg-gray-50/50 hover:bg-gray-100';
+                    rowBgColor = index % 2 === 0 ? 'bg-white hover:bg-indigo-50/30' : 'bg-slate-50/50 hover:bg-indigo-50/30';
+                    stickyBg = index % 2 === 0 ? 'bg-white' : 'bg-slate-50';
                   }
-                }
-  
+
                   return (
-                    <tr key={doc.id} className={`transition-colors duration-150 ${rowBgColor}`}>
+                    <tr key={doc.id} className={`transition-colors ${rowBgColor}`}>
                       {selectedPro && (
-                        <td className="px-4 py-3 border-r border-gray-200 text-center">
+                        <td className="px-3 py-2.5 border-b border-r border-slate-100 text-center">
                           <input
                             type="checkbox"
                             checked={excludedRows[doc.id] || false}
@@ -945,111 +883,116 @@ const doctorFilteredData = useMemo(() => {
                               ...prev,
                               [doc.id]: e.target.checked,
                             }))}
-                            className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                            className="h-4 w-4 accent-indigo-600"
                           />
                         </td>
                       )}
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">{doc['#']}</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">
-                        <span className="text-xs bg-gray-100 px-2 py-1 rounded-md">{date}</span>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-slate-600 whitespace-nowrap">{doc['#']}</td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 whitespace-nowrap">
+                        <span className="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">{date || '—'}</span>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 font-medium">{doc['Visit ID']}</td>
-                      <td className={`px-4 py-3 text-sm border-r border-gray-200 font-medium transition-all duration-200 ${
-                        hasActiveFilter('Patient Name') ? 'bg-blue-50 text-blue-900' : 'text-gray-900'
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 font-semibold text-slate-900 whitespace-nowrap">{doc['Visit ID']}</td>
+                      <td className={`px-3 py-2.5 border-b border-r border-slate-100 font-medium whitespace-nowrap ${
+                        hasActiveFilter('Patient Name') ? 'bg-indigo-50/70 text-indigo-900' : 'text-slate-800'
                       }`}>
                         {doc['Patient Name']}
                       </td>
-                      <td className={`px-4 py-3 text-sm border-r border-gray-200 transition-all duration-200 ${
-                        hasActiveFilter('Doctor') ? 'bg-blue-50 text-blue-900' : 'text-gray-900'
+                      <td className={`px-3 py-2.5 border-b border-r border-slate-100 whitespace-nowrap ${
+                        hasActiveFilter('Doctor') ? 'bg-indigo-50/70 text-indigo-900 font-semibold' : 'text-slate-700'
                       }`}>
                         {doc['Doctor']}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">{doc['Billable Items']}</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">{doc['Visit Description']}</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right font-medium">
-                        ₹{Math.round(doc['Total Price']).toLocaleString()}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-slate-700 whitespace-nowrap">{doc['Billable Items']}</td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-slate-600 whitespace-nowrap">{doc['Visit Description']}</td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums font-medium text-slate-800 whitespace-nowrap">
+                        ₹{Math.round(Number(doc['Total Price'] || 0)).toLocaleString('en-IN')}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right">
-                        ₹{Math.round(doc['Total Discount Amount']).toLocaleString()}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums text-rose-600 whitespace-nowrap">
+                        ₹{Math.round(Number(doc['Total Discount Amount'] || 0)).toLocaleString('en-IN')}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right font-medium">
-                        ₹{Math.round(doc['Total Net Price']).toLocaleString()}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        ₹{Math.round(Number(doc['Total Net Price'] || 0)).toLocaleString('en-IN')}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200">{doc['INCENTIVE_GROUP']}</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right">
-                        {doc.discountPrice === null ? '₹0' : `₹${doc.discountPrice.toLocaleString()}`}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-center whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {doc['INCENTIVE_GROUP'] || '—'}
+                        </span>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right">
-                        {doc.sDisPayable === null ? 'N/A' : `₹${Math.round(doc.sDisPayable).toLocaleString()}`}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        ₹{Number(doc.discountPrice || 0).toLocaleString('en-IN')}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right">
-                        {doc.userSDis ? `₹${doc.userSDis.toLocaleString()}` : 'N/A'}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums text-slate-800 whitespace-nowrap">
+                        {doc.sDisPayable == null ? 'N/A' : `₹${Math.round(Number(doc.sDisPayable)).toLocaleString('en-IN')}`}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right font-medium">
-                        ₹{Math.round(difference).toLocaleString()}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {doc.userSDis ? `₹${Number(doc.userSDis).toLocaleString('en-IN')}` : '—'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-900 border-r border-gray-200 text-right font-medium">
-                        ₹{Math.floor(difference - Number(doc.approvedPaymentAmount || 0) - Number(doc.paidAmount || 0)).toLocaleString()}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                        ₹{Math.round(difference).toLocaleString('en-IN')}
                       </td>
-                      <td className="px-4 py-3 border-r border-gray-200">
-                        <div className="bg-gray-50 rounded-lg p-3 space-y-2">
-                          <div className="flex justify-between items-center">
-                            <span className="text-xs font-medium text-gray-600">Current:</span>
-                            <span className="text-xs font-semibold text-gray-900">
-                              {(rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO || '-')}
-                            </span>
-                          </div>
-                          <div className="flex justify-between items-center">
-                            <span className="text-xs font-medium text-gray-500">Saved:</span>
-                            <span className="text-xs text-gray-600">{doc.PRO || '-'}</span>
-                          </div>
+                      <td className={`px-3 py-2.5 border-b border-r border-slate-100 text-right tabular-nums font-bold whitespace-nowrap ${
+                        balance < 0 ? 'text-rose-700' : balance === 0 ? 'text-emerald-700' : 'text-indigo-700'
+                      }`}>
+                        {balance < 0 ? '-' : ''}₹{Math.abs(balance).toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100">
+                        <div className="space-y-1 min-w-[145px]">
                           <select
-                            value={(rowPros[doc.id] && rowPros[doc.id] !== '') ? rowPros[doc.id] : (doc.PRO ?? '')}
+                            value={currentPro}
                             onChange={(e) => handleInputChange(doc.id, 'pro', e.target.value)}
-                            className="w-full border border-gray-300 rounded-md px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white shadow-sm"
+                            className="brand-input w-full py-1.5 text-xs"
                           >
                             <option value="">Select PRO</option>
                             {proNames.map((pro, idx) => (
                               <option key={idx} value={pro}>{pro}</option>
                             ))}
                           </select>
+                          {proChanged && (
+                            <div className="text-[10px] text-amber-700 font-medium truncate">
+                              Saved: {doc.PRO}
+                            </div>
+                          )}
                         </div>
                       </td>
-                      <td className="px-4 py-3 border-r border-gray-200 text-center">
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 text-center">
                         <input
                           type="number"
                           value={amountPaid}
                           onChange={(e) => handleInputChange(doc.id, 'amountPaid', e.target.value)}
-                          className="w-full max-w-[100px] border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent shadow-sm"
+                          className="brand-input w-24 py-1.5 text-xs text-right"
                           placeholder="0"
                         />
                       </td>
-                      <td className="px-4 py-3 border-r border-gray-200 text-center">
-  <input
-    type="text"
-    value={remarks[doc.id] ?? doc.paymentRemarks ?? ''}
-    onChange={(e) =>
-      setRemarks((prev) => ({
-        ...prev,
-        [doc.id]: e.target.value,
-      }))
-    }
-    className="w-full max-w-[140px] border border-gray-300 rounded-md px-3 py-2 text-sm
-               focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent shadow-sm"
-    placeholder="Remarks"
-  />
-</td>
-
-
-                      <td className="px-4 py-3 text-center">
-                        <div className="flex items-center gap-2 justify-center">
-                          <button
-                            onClick={() => handleSaveSingleRow(doc)}
-                            className="inline-flex items-center px-3 py-2 border border-transparent text-xs font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 shadow-sm transition-colors duration-200"
-                          >
-                            Save
-                          </button>
-                        </div>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100">
+                        <input
+                          type="text"
+                          value={remarks[doc.id] ?? doc.paymentRemarks ?? ''}
+                          onChange={(e) =>
+                            setRemarks((prev) => ({
+                              ...prev,
+                              [doc.id]: e.target.value,
+                            }))
+                          }
+                          className="brand-input w-full min-w-[130px] py-1.5 text-xs"
+                          placeholder="Remarks"
+                        />
+                      </td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100">
+                        {doc.rejectionRemarks ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-rose-100 text-rose-800 border border-rose-200/80">
+                            {doc.rejectionRemarks}
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className={`sticky right-0 ${stickyBg} px-3 py-2.5 border-b border-l border-slate-200 text-center z-10`}>
+                        <button
+                          onClick={() => handleSaveSingleRow(doc)}
+                          className="brand-btn-primary px-3 py-1.5 text-xs whitespace-nowrap"
+                        >
+                          Save
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1057,14 +1000,11 @@ const doctorFilteredData = useMemo(() => {
               )}
               {visibleRows < filtered.length && (
                 <tr>
-                  <td colSpan={selectedPro ? 20 : 19} className="px-6 py-6 text-center border-t border-gray-200 bg-gray-50">
+                  <td colSpan={selectedPro ? 22 : 21} className="px-6 py-5 text-center bg-slate-50/70">
                     <button
                       onClick={handleLoadMore}
-                      className="inline-flex items-center px-6 py-3 border border-transparent text-sm font-medium rounded-md text-white bg-gray-700 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 shadow-sm transition-colors duration-200"
+                      className="brand-btn-secondary px-5 py-2 text-xs"
                     >
-                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-                      </svg>
                       Load More ({filtered.length - visibleRows} remaining)
                     </button>
                   </td>
@@ -1078,60 +1018,78 @@ const doctorFilteredData = useMemo(() => {
   };
 
   return (
-    <div className="p-6 min-h-screen bg-gray-100">
-      <h1 className="text-3xl font-bold text-gray-800 mb-6">Payment Management</h1>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        {/* Update Payment Online */}
-        {/* <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
-          <button
-            onClick={() => console.log('Update Payment Online')}
-            className="w-full border-black border-2 text-black py-2 rounded-md hover:bg-black hover:text-white transition"
-          >
-            Update Payment Online
-          </button>
-        </div> */}
-
-        {/* Download Payments */}
-        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-center">
-          <button
-            onClick={() => console.log('Download Payments')}
-            className="w-full bg-gray-500 text-white py-2 rounded-md hover:bg-black transition"
-          >
-            Download Payments
-          </button>
+    <div className="space-y-6 pb-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Payment Management</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Allocate doctor &amp; PRO payouts, track remaining balances, and export invoices.
+          </p>
         </div>
 
-        {/* Select Date */}
-        <div className="bg-white shadow-md rounded-lg p-4 flex items-center justify-between gap-4 w-[400px]">
+        <div className="brand-card p-2.5 flex flex-wrap items-center gap-2.5">
           <input
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            className="brand-input py-1.5 text-xs"
             placeholder="Start Date"
           />
-          <span className="text-gray-500 text-sm">to</span>
+          <span className="text-slate-400 text-xs font-medium">to</span>
           <input
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+            className="brand-input py-1.5 text-xs"
             placeholder="End Date"
           />
+          <button
+            onClick={() => console.log('Download Payments')}
+            className="brand-btn-secondary px-3.5 py-2 text-xs"
+          >
+            Download Payments
+          </button>
         </div>
       </div>
 
-      <div className="bg-white shadow-md rounded-lg p-4 flex justify-between items-center mb-8">
-        {/* Left: Select PRO */}
-        <div className="flex items-center gap-2">
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="brand-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Total Payable
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-slate-900 mt-1">
+            ₹{Number(totalPayable || 0).toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="brand-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            PRO Total Payable
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-indigo-600 mt-1">
+            ₹{Number(proTotalPayable || 0).toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="brand-card p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Doctor Payable
+          </div>
+          <div className="text-2xl font-bold tabular-nums text-emerald-600 mt-1">
+            ₹{Number(doctorPayableSum || 0).toLocaleString('en-IN')}
+          </div>
+        </div>
+      </div>
+
+      {/* Allocation Bar */}
+      <div className="brand-card p-4 flex flex-wrap justify-between items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={selectedPro}
             onChange={(e) => {
               setSelectedPro(e.target.value);
               setExcludedRows({});
             }}
-            className="border rounded px-2 py-1 text-sm"
+            className="brand-input py-2 text-xs min-w-[160px]"
           >
             <option value="">Select PRO</option>
             {proNames.map((pro, idx) => (
@@ -1139,85 +1097,59 @@ const doctorFilteredData = useMemo(() => {
             ))}
           </select>
 
-          {/* Show filtered Doctor */}
           {filters['Doctor']?.length === 1 && (
-            <div
-              className="ml-2 text-sm text-gray-700 font-medium max-w-[200px] truncate"
+            <span
+              className="px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 max-w-[220px] truncate"
               title={filters['Doctor'][0]}
             >
               Doctor: {filters['Doctor'][0]}
-            </div>
+            </span>
           )}
-        </div>
 
-        {/* Center: Allocate Amount + Apply Button */}
-        <div className="flex items-center gap-2">
           <input
             type="number"
             value={allocateAmount}
             onChange={(e) => setAllocateAmount(e.target.value)}
             placeholder="Allocate Amount"
-            className="border rounded px-2 py-1 text-sm"
+            className="brand-input py-2 text-xs w-40"
           />
           <button
             onClick={handleApplyProAndAllocate}
-            className="bg-black text-white px-2 py-1 rounded hover:bg-black"
+            className="brand-btn-primary px-4 py-2 text-xs"
           >
-            Apply PRO & Allocate
+            Apply PRO &amp; Allocate
           </button>
-          <button
-                     
-                      className="inline-flex items-center px-6 py-3 border border-transparent text-sm font-medium rounded-md text-white bg-gray-700 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 shadow-sm transition-colors duration-200"
-                    >
-                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-                      </svg>
-                      Filtered Rows: ({filtered.length})
-                    </button>
+          <span className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">
+            Filtered: {filtered.length}
+          </span>
         </div>
 
-        {/* Right: Total Payable + Save Button */}
-        <div className="flex flex-col items-end gap-2">
-          <div className="text-gray-700 text-sm font-medium">
-            Total Payable: ₹{Number(totalPayable || 0).toLocaleString()}
-          </div>
-          <div className="text-gray-700 text-sm font-medium">
-            PRO Total Payable: ₹{Number(proTotalPayable || 0).toLocaleString()}
-          </div>
-          <div className="text-gray-700 text-sm font-medium">
-            Doctor Payable: ₹{Number(doctorPayableSum || 0).toLocaleString()}
-          </div>
-          <button
-            onClick={handleSaveChanges}
-            className="bg-gray-500 text-white px-2 py-1 rounded hover:bg-gray-700"
-            disabled={!changesPending}
-          >
-            Save
-          </button>
-        </div>
+        <button
+          onClick={handleSaveChanges}
+          className={`px-5 py-2 rounded-xl text-xs font-semibold transition ${
+            changesPending
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+              : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+          }`}
+          disabled={!changesPending}
+        >
+          Save Changes
+        </button>
       </div>
 
-      <div className="flex justify-between items-center mb-2">
-        <h2 className="text-xl font-semibold text-gray-700">Updated Payments</h2>
-        {visibleRows < filtered.length && (
-                <tr>
-                  <td colSpan={selectedPro ? 20 : 19} className="px-6 py-6 text-center border-t border-gray-200 bg-gray-50">
-                    {/*<button
-                     
-                      className="inline-flex items-center px-6 py-3 border border-transparent text-sm font-medium rounded-md text-white bg-gray-700 hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 shadow-sm transition-colors duration-200"
-                    >
-                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-                      </svg>
-                      Filtered Rows: ({filtered.length})
-                    </button>*/}
-                  </td>
-                </tr>
-              )}
+      <div className="flex justify-between items-center">
+        <h2 className="text-base font-bold text-slate-900">Updated Payments</h2>
         <InvoiceDownloader savedDocs={savedDocs} downloadReady={downloadReady} />
       </div>
 
-      {renderTable()}
+      {loading ? (
+        <div className="brand-card p-6 text-sm text-slate-500 flex items-center gap-2.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500 animate-ping" />
+          Loading payment data...
+        </div>
+      ) : (
+        renderTable()
+      )}
       {renderFilterPopup()}
     </div>
   );

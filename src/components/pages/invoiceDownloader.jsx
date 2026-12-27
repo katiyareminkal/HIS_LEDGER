@@ -1,150 +1,226 @@
 import React from 'react';
 import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable'; // ensure this is installed
+import autoTable from 'jspdf-autotable';
+
+const fmtInr = (n) =>
+  `Rs. ${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
 export const generateReferralInvoicePDF = (savedDocs, invoiceMeta) => {
-  const docPDF = new jsPDF();
-  const lightGray = [230, 230, 230];
+  if (!savedDocs || savedDocs.length === 0) return;
+  const docPDF = new jsPDF({ orientation: 'landscape' }); // Wider layout so all 11 columns fit cleanly!
+  const pageW = docPDF.internal.pageSize.getWidth();
+  const pageH = docPDF.internal.pageSize.getHeight();
 
-  // Header
-  docPDF.setFillColor(0, 0, 0);
-  docPDF.rect(0, 0, 210, 20, 'F');
+  // Executive header band
+  docPDF.setFillColor(11, 18, 32); // #0b1220
+  docPDF.rect(0, 0, pageW, 26, 'F');
+  docPDF.setFillColor(79, 70, 229); // #4f46e5 MedLedger indigo
+  docPDF.rect(0, 26, pageW, 2, 'F');
+
+  // Monogram mark
+  docPDF.setFillColor(79, 70, 229);
+  docPDF.roundedRect(12, 6.5, 13, 13, 2.5, 2.5, 'F');
   docPDF.setTextColor(255, 255, 255);
-  docPDF.setFontSize(16);
-  docPDF.text('Referral Invoice', 105, 12, { align: 'center' });
-
-  // Invoice Details
-  const date = new Date().toLocaleDateString();
-  const doctorNameFromTable = savedDocs?.[0]?.Doctor || '-';
-  const infoFields = [
-    ['Doctor Name:', doctorNameFromTable],
-    ['PRO:', invoiceMeta?.PRO || savedDocs?.[0]?.PRO || '-'],
-    ["Confirmation Date:", date],
-    ['Amount Paid:', savedDocs.reduce((sum, doc) => sum + (doc['paidAmount'] || 0), 0)],
-    ['Payment Approved By:', savedDocs?.[0]?.['paidapprovedbyname'] || '-'],
-    ['Payment Approved At:', savedDocs?.[0]?.['paid approved at']?.toDate?.().toLocaleString() || '-'],
-  ];
-
-  docPDF.setFillColor(...lightGray);
-  docPDF.rect(0, 22, 210, 10, 'F');
-  docPDF.setTextColor(0, 0, 0);
-  docPDF.setFontSize(12);
   docPDF.setFont('helvetica', 'bold');
-  docPDF.text('INVOICE DETAILS', 105, 29, { align: 'center' });
-
-  let currentY = 40;
   docPDF.setFontSize(10);
-  infoFields.forEach(([label, value]) => {
-    docPDF.setFont('helvetica', 'bold');
-    docPDF.text(label, 14, currentY);
-    docPDF.setFont('helvetica', 'normal');
-    docPDF.text(String(value), 80, currentY);
-    currentY += 6;
+  docPDF.text('ML', 18.5, 14.8, { align: 'center' });
+
+  docPDF.setFont('helvetica', 'bold');
+  docPDF.setFontSize(14);
+  docPDF.text('MedLedger — Partner Settlement Statement', 29, 12.5);
+  docPDF.setFont('helvetica', 'normal');
+  docPDF.setFontSize(8.2);
+  docPDF.setTextColor(203, 213, 225);
+  docPDF.text('CareFlow HIS Finance Suite  |  Powered by askmesolutions.com', 29, 18.8);
+
+  const date = new Date().toLocaleDateString('en-IN');
+  docPDF.setTextColor(165, 180, 252);
+  docPDF.setFont('helvetica', 'bold');
+  docPDF.setFontSize(10.5);
+  docPDF.text('PAYOUT STATEMENT', pageW - 12, 12.5, { align: 'right' });
+  docPDF.setTextColor(226, 232, 240);
+  docPDF.setFont('helvetica', 'normal');
+  docPDF.setFontSize(8.2);
+  docPDF.text(`Statement Date: ${date}`, pageW - 12, 18.8, { align: 'right' });
+
+  // Compute summary totals
+  let sumPrice = 0;
+  let sumNet = 0;
+  let sumPayable = 0;
+  let sumPaid = 0;
+  let sumBalance = 0;
+
+  const tableData = savedDocs.map((d, i) => {
+    const price = Number(d['Total Price'] || 0);
+    const dis = Number(d['Total Discount Amount'] || 0);
+    const net = Number(d['Total Net Price'] || 0);
+    const payableAmt =
+      Number(d.sDisPayable || 0) + (d.approved === true ? Number(d.userSDis || 0) : 0);
+    const paidAmount = Number(d['approvedPaymentAmount'] || 0);
+    const balanceAmount = payableAmt - paidAmount;
+
+    sumPrice += price;
+    sumNet += net;
+    sumPayable += payableAmt;
+    sumPaid += paidAmount;
+    sumBalance += balanceAmount;
+
+    const formattedDate =
+      typeof d['Visit Date Time'] === 'number'
+        ? new Date((d['Visit Date Time'] - 25569) * 86400 * 1000).toLocaleDateString('en-IN')
+        : '—';
+
+    return [
+      i + 1,
+      formattedDate,
+      d['Patient Name'] || '—',
+      d['Billable Items'] || '—',
+      fmtInr(price),
+      fmtInr(dis),
+      fmtInr(net),
+      fmtInr(payableAmt),
+      fmtInr(balanceAmount),
+      fmtInr(paidAmount),
+      d['paid approved'] ? 'Yes' : 'No',
+    ];
   });
 
-  // Table headers
-  const tableHeaders = [[
-    'Sr.No', 'Visit Date Time', 'Patient Name', 'Billable Items',
-    'Price', 'Dis', 'Net', 
-    'Payable Amt', 'Balance Amount', 'Paid Amount', 'Approved'
-  ]];
+  // Metadata & KPI strip
+  const doctorName = invoiceMeta?.Doctor || savedDocs[0]?.Doctor || savedDocs[0]?.['Referring Doctor'] || '—';
+  const proName = invoiceMeta?.PRO || savedDocs[0]?.PRO || '—';
+  const approvedBy = savedDocs[0]?.['paidapprovedbyname'] || '—';
+  const approvedAtRaw = savedDocs[0]?.['paid approved at'];
+  const approvedAt = approvedAtRaw?.toDate?.()?.toLocaleString('en-IN') || '—';
 
-  // Table rows
-  const tableData = savedDocs.map((doc, i) => {
-  const payableAmt = doc['paid approved']
-    ? (doc.userSDis || 0) + (doc.sDisPayable || 0)
-    : doc.sDisPayable || 0;
+  docPDF.setFillColor(248, 250, 252);
+  docPDF.setDrawColor(226, 232, 240);
+  docPDF.roundedRect(12, 34, pageW - 24, 20, 2, 2, 'FD');
 
-  const paidAmount = doc['paid approved'] ? doc.paidAmount || 0 : 0;
-  const balanceAmount = payableAmt - paidAmount;
+  docPDF.setFontSize(8.8);
+  const drawMeta = (label, val, x, y) => {
+    docPDF.setFont('helvetica', 'bold');
+    docPDF.setTextColor(71, 85, 105);
+    docPDF.text(`${label}:`, x, y);
+    docPDF.setFont('helvetica', 'normal');
+    docPDF.setTextColor(15, 23, 42);
+    docPDF.text(String(val), x + 28, y);
+  };
 
-  const formattedDate = doc['Visit Date Time']
-    ? new Date((doc['Visit Date Time'] - 25569) * 86400 * 1000).toLocaleString()
-    : '-';
+  drawMeta('Doctor', doctorName, 17, 41.5);
+  drawMeta('PRO', proName, 17, 48.5);
+  drawMeta('Approved By', approvedBy, 112, 41.5);
+  drawMeta('Approved At', approvedAt, 112, 48.5);
+  drawMeta('Visits', `${savedDocs.length}`, 215, 41.5);
+  docPDF.setFont('helvetica', 'bold');
+  docPDF.setTextColor(5, 150, 105);
+  docPDF.text(`Total Paid: ${fmtInr(sumPaid)}`, pageW - 17, 48.5, { align: 'right' });
 
-  return [
-    i + 1,
-    formattedDate,
-    doc['Patient Name'] || '-',
-    doc['Billable Items'] || '-',
-    doc['Total Price'] || 0,
-    doc['Total Discount Amount'] || 0,
-    doc['Total Net Price'] || 0,
-    payableAmt,
-    balanceAmount,
-    doc['paidAmount'] || 0,
-    doc['paid approved'] ? 'Yes' : 'No'
-  ];
-});
-
-
+  // Executive table
   autoTable(docPDF, {
-    startY: currentY + 5,
-    margin: { left: 0, right: 0 }, // ✅ Add space to left and right
-    head: tableHeaders,
+    startY: 60,
+    margin: { left: 12, right: 12, bottom: 18 },
+    head: [[
+      '#',
+      'Visit Date',
+      'Patient Name',
+      'Billable Items',
+      'Price',
+      'Disc.',
+      'Net',
+      'Payable',
+      'Balance',
+      'Paid',
+      'Approved',
+    ]],
     body: tableData,
+    foot: [[
+      '',
+      '',
+      'TOTALS',
+      `${savedDocs.length} visits`,
+      fmtInr(sumPrice),
+      '',
+      fmtInr(sumNet),
+      fmtInr(sumPayable),
+      fmtInr(sumBalance),
+      fmtInr(sumPaid),
+      '',
+    ]],
+    theme: 'striped',
     styles: {
       fontSize: 8,
-      cellPadding: 2,
+      cellPadding: 3,
+      textColor: [30, 41, 59],
+      lineColor: [226, 232, 240],
+      lineWidth: 0.1,
     },
     headStyles: {
-      fillColor: [200, 200, 200],
-      textColor: 0,
+      fillColor: [15, 23, 42],
+      textColor: 255,
       fontStyle: 'bold',
     },
-    columnStyles: {
-      0: { cellWidth: 12 },
-      1: { cellWidth: 30 },
-      2: { cellWidth: 28 },
-      3: { cellWidth: 28 },
-      4: { cellWidth: 15 },
-      5: { cellWidth: 12 },
-      6: { cellWidth: 15 },
-      7: { cellWidth: 18 },
-      8: { cellWidth: 18 },
-      9: { cellWidth: 18 },
-      10: { cellWidth: 18 },
+    footStyles: {
+      fillColor: [238, 242, 255],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
     },
-    didDrawPage: (data) => {
-      // Add "Thank You" only at the end of the last page
-      if (data.pageNumber === docPDF.internal.getNumberOfPages()) {
-        const pageHeight = docPDF.internal.pageSize.getHeight();
-        const footerHeight = 10;
-
-        docPDF.setFillColor(0, 0, 0);
-        docPDF.rect(0, pageHeight - footerHeight, 210, footerHeight, 'F');
-
-        docPDF.setTextColor(255, 255, 255);
-        docPDF.setFontSize(12);
-        docPDF.setFont('helvetica', 'bold');
-        docPDF.text('Thank You', 105, pageHeight - 3, { align: 'center' });
-      }
-    }
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      1: { cellWidth: 22 },
+      4: { halign: 'right' },
+      5: { halign: 'right' },
+      6: { halign: 'right' },
+      7: { halign: 'right' },
+      8: { halign: 'right' },
+      9: { halign: 'right' },
+      10: { halign: 'center', cellWidth: 18 },
+    },
   });
 
-  docPDF.save(`Referral_Invoice_${savedDocs?.[0]?.id || 'unnamed'}.pdf`);
+  // Footer on every page
+  const totalPages = docPDF.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    docPDF.setPage(i);
+    docPDF.setDrawColor(226, 232, 240);
+    docPDF.line(12, pageH - 13, pageW - 12, pageH - 13);
+    docPDF.setFont('helvetica', 'normal');
+    docPDF.setFontSize(7.8);
+    docPDF.setTextColor(100, 116, 139);
+    docPDF.text(
+      'Confidential financial statement • MedLedger (CareFlow HIS) by askmesolutions.com',
+      12,
+      pageH - 8
+    );
+    docPDF.text(`Page ${i} of ${totalPages}`, pageW - 12, pageH - 8, { align: 'right' });
+  }
+
+  const safeDocName = String(doctorName).replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 30);
+  docPDF.save(`MedLedger_Statement_${safeDocName}_${new Date().toISOString().split('T')[0]}.pdf`);
 };
 
-
-
-
 const InvoiceDownloader = ({ savedDocs = [], downloadReady = false }) => {
-    const handleDownload = () => {
-        if (savedDocs?.length > 0) {
-            generateReferralInvoicePDF(savedDocs, savedDocs[0]); // assuming meta comes from the first doc
-        }
-    };
+  const handleDownload = () => {
+    if (savedDocs?.length > 0) {
+      generateReferralInvoicePDF(savedDocs, savedDocs[0]);
+    }
+  };
 
-    return (
-        <button
-            onClick={handleDownload}
-            disabled={!downloadReady}
-            className={`px-3 py-1 rounded text-sm transition  right-4 top-2
-        ${downloadReady ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
-        >
-            Download Invoice
-        </button>
-    );
+  return (
+    <button
+      onClick={handleDownload}
+      disabled={!downloadReady}
+      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+        downloadReady
+          ? 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm'
+          : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+      }`}
+    >
+      Download Statement PDF
+    </button>
+  );
 };
 
 export default InvoiceDownloader;

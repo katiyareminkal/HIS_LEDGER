@@ -22,9 +22,11 @@ const UserMaintenance = () => {
     'Payment Management',
     'Approve',
     'Payment Confirmation',
+    'Payout Hub',
     'Final Check',
     'Remarked Doctors',
     'Reports',
+    'Tutorial & Guide',
     'Contact Us',
   ];
 
@@ -134,117 +136,144 @@ const UserMaintenance = () => {
 };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <div className="bg-black text-white px-8 py-8">
-        <div className="flex items-center gap-3 mb-2">
-          <Users className="w-6 h-6" />
-          <h1 className="text-2xl font-semibold">Manage Users</h1>
+    <div className="space-y-6 pb-8">
+      {/* Branded Header */}
+      <div className="rounded-2xl bg-slate-900 text-white px-7 py-6 shadow-md">
+        <div className="flex items-center gap-3 mb-1.5">
+          <div className="h-9 w-9 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center">
+            <Users className="w-5 h-5" />
+          </div>
+          <h1 className="text-xl font-bold tracking-tight">Manage Users</h1>
         </div>
-        <p className="text-gray-300">View and manage all users created by your account</p>
+        <p className="text-sm text-slate-400">
+          View, enable/disable, and assign page-level permissions for team accounts.
+        </p>
       </div>
 
       {/* Content */}
-      <div className="px-8 py-8">
+      <div className="space-y-5">
         {/* Search and Filter */}
-        <div className="flex items-center gap-4 mb-8">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4" />
             <input
               type="text"
-              placeholder="Search By Email"
-              className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent"
+              placeholder="Search by email..."
+              className="brand-input w-full pl-10 py-2.5"
               value={searchEmail}
               onChange={e => setSearchEmail(e.target.value)}
             />
           </div>
           <div className="relative">
             <select
-              className="appearance-none bg-white border border-gray-300 rounded-lg px-4 py-3 pr-10 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent"
+              className="brand-input appearance-none pr-9 py-2.5"
               value={roleFilter}
               onChange={e => setRoleFilter(e.target.value)}
             >
-              <option value="All">All</option>
+              <option value="All">All Roles</option>
+              <option value="Receptionist">Receptionist</option>
+              <option value="Doctor">Doctor</option>
+              <option value="Lab Tech">Lab Tech</option>
+              <option value="Pharmacist">Pharmacist</option>
               <option value="Accountant">Accountant</option>
               <option value="Data Mapper">Data Mapper</option>
-              <option value="Receptionist">Receptionist</option>
             </select>
-            <ChevronDown className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5 pointer-events-none" />
+            <ChevronDown className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
           </div>
         </div>
 
         {/* Table */}
-        <div className="bg-white rounded-lg shadow-sm overflow-hidden">
-          <div className="grid grid-cols-12 gap-2 px-4 py-4 bg-gray-50 border-b border-gray-200">
-            <div className="col-span-3 font-medium text-gray-900">Email</div>
-            <div className="col-span-2 font-medium text-gray-900">Role</div>
-            <div className="col-span-2 font-medium text-gray-900">Status</div>
-            <div className="col-span-5 font-medium text-gray-900 text-center">Actions</div>
+        <div className="brand-card overflow-hidden">
+          <div className="grid grid-cols-12 gap-2 px-5 py-3.5 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="col-span-4">Email</div>
+            <div className="col-span-2">Role</div>
+            <div className="col-span-2">Status</div>
+            <div className="col-span-4 text-right">Actions</div>
           </div>
-          
-          {filteredUsers.map(user => (
-            <div key={user.id} className="grid grid-cols-12 gap-2 px-4 py-6 border-b border-gray-100 hover:bg-gray-50 ">
-              <div className="col-span-3 text-gray-900">{user.email}</div>
-              <div className="col-span-2 text-gray-900">{user.role}</div>
-              <div className="col-span-2 text-green-600 font-medium ">{user.status}</div>
-              <div className="col-span-5 flex  gap-3  justify-center">
-                <button
-                  className="inline-flex items-center gap-1 px-2 py-1.5 text-sm font-medium text-orange-600 bg-orange-50 border border-orange-200 rounded-md hover:bg-orange-100 focus:outline-none focus:ring-2 focus:ring-orange-500"
-                  onClick={() => handleStatusToggle(user.id, user.status)}
-                >
-                  <AlertCircle className="w-4 h-4" />
-                  {user.status === 'Active' ? 'Disable' : 'Enable'}
-                </button>
-                <button
-                  className="inline-flex items-center gap-1 px-2 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  onClick={() => openPermissionDialog(user.id)}
-                >
-                  <Key className="w-4 h-4" />
-                  Access
-                </button>
-                <button
-                  className="inline-flex items-center gap-1 px-2 py-1.5 text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-500"
-                  onClick={() => handleDeleteUser(user.id)}
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Delete
-                </button>
-              </div>
+
+          {filteredUsers.length === 0 ? (
+            <div className="px-6 py-10 text-center text-sm text-slate-500">
+              No matching users found.
             </div>
-          ))}
+          ) : (
+            filteredUsers.map(user => (
+              <div key={user.id} className="grid grid-cols-12 gap-2 px-5 py-4 border-b border-slate-100 last:border-b-0 items-center hover:bg-slate-50/70 transition">
+                <div className="col-span-4 text-sm font-medium text-slate-900 truncate">{user.email}</div>
+                <div className="col-span-2 text-sm text-slate-600">{user.role}</div>
+                <div className="col-span-2">
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      user.status === 'Active'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    {user.status}
+                  </span>
+                </div>
+                <div className="col-span-4 flex gap-2 justify-end flex-wrap">
+                  <button
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition"
+                    onClick={() => handleStatusToggle(user.id, user.status)}
+                  >
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {user.status === 'Active' ? 'Disable' : 'Enable'}
+                  </button>
+                  <button
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition"
+                    onClick={() => openPermissionDialog(user.id)}
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    Access
+                  </button>
+                  <button
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition"
+                    onClick={() => handleDeleteUser(user.id)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
       {/* Permissions Dialog */}
       {showPermissionsDialog && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-2xl">
-            <h3 className="text-lg font-bold mb-4">Assign Tab Visibility</h3>
-            <div className="grid grid-cols-2 gap-3">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="brand-card p-6 shadow-2xl w-full max-w-2xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-1">Assign Tab Visibility</h3>
+            <p className="text-xs text-slate-500 mb-5">Choose which pages this user can access in the sidebar.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {sidebarTabs.map(option => (
-                <label key={option} className="flex items-center gap-2">
+                <label
+                  key={option}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-sm text-slate-700 cursor-pointer"
+                >
                   <input
                     type="checkbox"
                     checked={permissionsMap[option] || false}
                     onChange={e => setPermissionsMap(prev => ({ ...prev, [option]: e.target.checked }))}
-                    className="rounded border-gray-300 text-black focus:ring-black"
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                   />
                   {option}
                 </label>
               ))}
             </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button 
-                onClick={() => setShowPermissionsDialog(false)} 
-                className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-500"
+            <div className="flex justify-end gap-2.5 mt-6">
+              <button
+                onClick={() => setShowPermissionsDialog(false)}
+                className="brand-btn-secondary px-4 py-2 text-sm"
               >
                 Cancel
               </button>
-              <button 
-                onClick={savePermissions} 
-                className="px-4 py-2 bg-black text-white rounded-md hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-500"
+              <button
+                onClick={savePermissions}
+                className="brand-btn-primary px-4 py-2 text-sm"
               >
-                Save
+                Save Permissions
               </button>
             </div>
           </div>

@@ -18,6 +18,8 @@ import { X } from "lucide-react";
 import { onAuthStateChanged } from "firebase/auth";
 import ExcelJS from "exceljs";
 import TableComponent from "./TableComponent"; // Import the TableComponent
+import { syncAllHisToRrcp } from "../../localDb/hisRrcpSync";
+import { exportStyledExcel } from "../../utils/exportHelpers";
 
 const DoctorMatcher = () => {
   const [loading, setLoading] = useState(false);
@@ -280,6 +282,8 @@ const DoctorMatcher = () => {
   const fetchAllData = async () => {
     try {
       setLoading(true);
+      // Automatically pull latest HIS doctors, diagnostic items, and invoices
+      syncAllHisToRrcp();
 
       const uploadsSnapshot = await getDocs(collection(db, "uploads"));
       const allData = uploadsSnapshot.docs.map((doc) => {
@@ -376,11 +380,19 @@ const DoctorMatcher = () => {
         }
       });
       // Calculate last upload date
-    const latestDate = allData
-    .filter((doc) => doc["Visit Date Time"])
-    .map((doc) => new Date(formatDDMMYYYYtoYYYYMMDD(doc["Visit Date Time"])))
-    .reduce((latest, current) => (current > latest ? current : latest), new Date(0));
-  setLastDate(latestDate.toISOString().split("T")[0]);
+      const validDates = allData
+        .map((doc) => doc["Visit Date Time"])
+        .filter(Boolean)
+        .map((d) => new Date(formatDDMMYYYYtoYYYYMMDD(d)))
+        .filter((dt) => !isNaN(dt.getTime()));
+      if (validDates.length > 0) {
+        const latestDate = validDates.reduce((latest, current) =>
+          current > latest ? current : latest
+        );
+        setLastDate(latestDate.toISOString().split("T")[0]);
+      } else {
+        setLastDate("");
+      }
 
       console.log("========== BREAKUP (RRCP) ==========");
       console.log(`🗂️ Total Records in uploads: ${allData.length}`);
@@ -391,14 +403,8 @@ const DoctorMatcher = () => {
         `⚠️ Fully Matched (Discount NULL at Doc Level): ${fullyMatchedDiscountNull}`
       );
       console.log(`❌ Unmatched (No discountDetails): ${unmatchedInMatched}`);
-      console.log(
-        "Cashier Delay JSON:",
-        JSON.stringify(matchedDelayCashier, null, 2)
-      );
-      console.log(
-        "PRO to Doctor Delay JSON:",
-        JSON.stringify(matchedDelayProToDoctor, null, 2)
-      );
+      console.log(`Cashier Delay: ${matchedDelayCashier.length}`);
+      console.log(`PRO to Doctor Delay: ${matchedDelayProToDoctor.length}`);
       console.log("=====================================");
 
       setMatchedData(matchedResult);
@@ -466,8 +472,9 @@ const DoctorMatcher = () => {
             break;
           case "rmp":
             dataSource = rmpRecords;
-          case "unmatchedPro": // <=== ADD THIS CASE
-            dataSource = unmatchedProData;
+            break;
+          case "unmatchedPro":
+            dataSource = unmatchedProRecords;
             break;
           case "empty":
             dataSource = emptyRecords;
@@ -593,7 +600,14 @@ const DoctorMatcher = () => {
       console.log("--- Processing uploads (excluding already processed) ---");
 
       const now = new Date().toISOString();
-      const batch = writeBatch(db);
+      let batch = writeBatch(db);
+      let batchOps = 0;
+      const flushBatch = async () => {
+        if (batchOps === 0) return;
+        await batch.commit();
+        batch = writeBatch(db);
+        batchOps = 0;
+      };
 
       for (const uploadDoc of uploadSnapshot.docs) {
         const uploadData = uploadDoc.data();
@@ -621,6 +635,8 @@ const DoctorMatcher = () => {
             reason: "All financials zero",
           });
           flaggedCount++;
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
           continue;
         }
 
@@ -637,6 +653,8 @@ const DoctorMatcher = () => {
             emptyAddedAt: now,
           });
           emptyCount++;
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
           continue;
         }
 
@@ -655,6 +673,8 @@ const DoctorMatcher = () => {
             //PRO: '',
           });
           selfCount++;
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
           continue;
         }
 
@@ -668,6 +688,8 @@ const DoctorMatcher = () => {
             unpaidAddedAt: now,
           });
           unpaidCount++;
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
           continue;
         }
         const doctorInfo = doctorMap.get(cleanRefDoctor);
@@ -703,10 +725,12 @@ const DoctorMatcher = () => {
           });
 
           if (isProMissing) {
-            unmatchedProCount++; // you can keep a separate counter
+            unmatchedProCount++;
           } else {
             matchedCount++;
           }
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
         } else {
           // Doctor not found
           batch.update(doc(db, "uploads", uploadDoc.id), {
@@ -716,10 +740,12 @@ const DoctorMatcher = () => {
             unmatchedAt: now,
           });
           notMatchedCount++;
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
         }
       }
 
-      await batch.commit();
+      await flushBatch();
 
       console.log("============================");
       console.log(`✅ Matched: ${matchedCount}`);
@@ -791,7 +817,14 @@ const DoctorMatcher = () => {
       let skippedDueToEmptyBillable = 0;
       let skippedEmptyIds = [];
 
-      const batch = writeBatch(db);
+      let batch = writeBatch(db);
+      let batchOps = 0;
+      const flushBatch = async () => {
+        if (batchOps === 0) return;
+        await batch.commit();
+        batch = writeBatch(db);
+        batchOps = 0;
+      };
 
       for (const uploadDoc of uploadsSnapshot.docs) {
         const uploadData = uploadDoc.data();
@@ -815,8 +848,10 @@ const DoctorMatcher = () => {
 
         const group = uploadData.INCENTIVE_GROUP || "";
         const billableItemsRaw = uploadData["Billable Items"];
-        const billableItemsArray = billableItemsRaw
-          ? billableItemsRaw
+        const billableItemsStr =
+          billableItemsRaw != null ? String(billableItemsRaw) : "";
+        const billableItemsArray = billableItemsStr
+          ? billableItemsStr
               .split(",")
               .map((item) => item.trim())
               .filter((item) => item.length > 0)
@@ -852,15 +887,16 @@ const DoctorMatcher = () => {
             totalUnitPrice += unitPrice;
 
             const { price, keyUsed } = getGroupPrice(discountData, group);
+            const numericPrice = price !== null ? parseFloat(price) : NaN;
 
-            if (price !== null) {
-              totalDiscountPrice += parseFloat(price);
+            if (!isNaN(numericPrice)) {
+              totalDiscountPrice += numericPrice;
             }
 
             perItemDetails.push({
               item: item,
               unitPrice: unitPrice,
-              discountPrice: price,
+              discountPrice: isNaN(numericPrice) ? null : numericPrice,
               groupKeyUsed: keyUsed,
             });
           } else {
@@ -898,6 +934,8 @@ const DoctorMatcher = () => {
               discountDetails: perItemDetails,
               discountPriceMatchedAt: new Date().toISOString(),
             });
+            batchOps++;
+            if (batchOps >= 450) await flushBatch();
           } else {
             fullyMatchedAndUpdated++;
 
@@ -911,6 +949,8 @@ const DoctorMatcher = () => {
               discountDetails: perItemDetails,
               discountPriceMatchedAt: new Date().toISOString(),
             });
+            batchOps++;
+            if (batchOps >= 450) await flushBatch();
           }
         } else if (foundItems.length === 0) {
           // Fully unmatched
@@ -924,6 +964,8 @@ const DoctorMatcher = () => {
             missingItems: billableItemsArray,
             discountPriceMatchedAt: new Date().toISOString(),
           });
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
         } else {
           // Partial match
           partialMatches.push({
@@ -938,10 +980,12 @@ const DoctorMatcher = () => {
             missingItems: missingItems,
             discountPriceMatchedAt: new Date().toISOString(),
           });
+          batchOps++;
+          if (batchOps >= 450) await flushBatch();
         }
       }
 
-      await batch.commit();
+      await flushBatch();
 
       // Logs
       console.log("============================");
@@ -991,6 +1035,7 @@ const DoctorMatcher = () => {
   const runDoctorAndDiscountUpdate = async () => {
     try {
       setLoading(true);
+      syncAllHisToRrcp();
       await handleFetchDoctorMappings();
       await handleAddDiscountPrices();
     } catch (err) {
@@ -1008,18 +1053,9 @@ const DoctorMatcher = () => {
   };
 
   const downloadUnmatchedSummary = () => {
-    const workbook = XLSX.utils.book_new();
-
-    // 1️⃣ Unmatched Doctors Sheet
     const uniqueDoctors = [
       ...new Set(unmatchedDoctorData.map((doc) => doc["Referring Doctor"])),
     ].filter(Boolean);
-    const doctorsSheet = XLSX.utils.json_to_sheet(
-      uniqueDoctors.map((name) => ({ Doctor: name }))
-    );
-    XLSX.utils.book_append_sheet(workbook, doctorsSheet, "Unmatched Doctors");
-
-    // 2️⃣ Unmatched Billable Items Sheet
     const uniqueItems = [
       ...new Set(
         matchedData
@@ -1028,17 +1064,13 @@ const DoctorMatcher = () => {
       ),
     ].filter(Boolean);
 
-    const itemsSheet = XLSX.utils.json_to_sheet(
-      uniqueItems.map((item) => ({ "Billable Item": item }))
+    exportStyledExcel(
+      [
+        { name: "Unmatched Doctors", rows: uniqueDoctors.map((name) => ({ Doctor: name })) },
+        { name: "Unmatched Billable Items", rows: uniqueItems.map((item) => ({ "Billable Item": item })) },
+      ],
+      "MedLedger_Unmatched_Doctors_and_Items.xlsx"
     );
-    XLSX.utils.book_append_sheet(
-      workbook,
-      itemsSheet,
-      "Unmatched Billable Items"
-    );
-
-    // 3️⃣ Download the combined workbook
-    XLSX.writeFile(workbook, "Unmatched_Doctors_and_Billable_Items.xlsx");
   };
   //comment this
   useEffect(() => {
@@ -1056,6 +1088,7 @@ const DoctorMatcher = () => {
     setMatchedCount(getFilteredDataForTab("matched").length);
     setPartialCount(getFilteredDataForTab("unmatched").length);
     setUnmatchedDoctorCount(getFilteredDataForTab("unmatchedDoctor").length);
+    setUnmatchedProCount(getFilteredDataForTab("unmatchedPro").length);
     setSelfCount(getFilteredDataForTab("self").length);
     setRmpCount(getFilteredDataForTab("rmp").length);
     setEmptyCount(getFilteredDataForTab("empty").length);
@@ -1234,15 +1267,11 @@ const DoctorMatcher = () => {
     } else if (activeTab === "unmatchedDoctor") {
       data = unmatchedDoctorData;
     } else if (activeTab === "unmatchedPro") {
-      // <== ADD THIS BLOCK
       data = unmatchedProData;
     } else if (activeTab === "self") {
       data = selfData;
     } else if (activeTab === "rmp") {
       data = rmpData;
-    } else if (activeTab === "unmatchedPro") {
-      // <== ADD THIS BLOCK
-      data = unmatchedProData;
     } else if (activeTab === "empty") {
       data = emptyData;
     } else if (activeTab === "delayCashier") {
@@ -1642,81 +1671,85 @@ const DoctorMatcher = () => {
 
     return (
       <div
-        className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
         onClick={() => setShowFilterPopup(false)}
       >
         <div
-          className="bg-white p-4 rounded-lg shadow-lg w-1/3 min-w-[300px] max-h-[80vh] overflow-y-auto"
+          className="brand-card p-5 shadow-2xl w-full max-w-sm max-h-[80vh] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-semibold">
+          <div className="flex justify-between items-center mb-3">
+            <h3 className="text-sm font-bold text-slate-900">
               Filter by {selectedColumn}
             </h3>
             <button
               onClick={() => setShowFilterPopup(false)}
-              className="text-gray-500 hover:text-gray-700"
+              className="text-slate-400 hover:text-slate-700"
             >
-              <X className="w-6 h-6" />
+              <X className="w-5 h-5" />
             </button>
           </div>
-          <div className="mb-4">
+          <div className="mb-3">
             <input
               type="text"
-              placeholder="Search..."
+              placeholder="Search values..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full p-2 border rounded text-sm"
+              className="brand-input w-full py-2 text-xs"
             />
           </div>
-          <button
-            onClick={handleApplyFilter}
-            className="mt-4 px-4 py-2 bg-black text-white rounded"
-          >
-            Apply
-          </button>
-          <div className="mb-4">
-            <label className="flex items-center">
+          <div className="mb-2.5">
+            <label className="flex items-center text-xs font-semibold text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={allSelected}
                 onChange={(e) => handleSelectAll(e.target.checked)}
-                className="mr-2 h-4 w-4"
+                className="mr-2 h-4 w-4 accent-indigo-600"
               />
               <span>{allSelected ? "Deselect All" : "Select All"}</span>
             </label>
           </div>
 
-          {filteredOptions.length === 0 ? (
-            <p className="text-gray-500">No options available</p>
-          ) : (
-            filteredOptions.map((opt) => (
-              <div key={opt.value} className="flex items-center py-1">
-                <input
-                  type="checkbox"
-                  checked={opt.selected}
-                  onChange={(e) =>
-                    handleFilterChange(opt.value, e.target.checked)
-                  }
-                  className="mr-2 h-4 w-4"
-                />
-                <span className="truncate">{opt.value}</span>
-              </div>
-            ))
-          )}
+          <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg p-2.5 space-y-1.5">
+            {filteredOptions.length === 0 ? (
+              <p className="text-xs text-slate-400 py-2 text-center">No options available</p>
+            ) : (
+              filteredOptions.map((opt) => (
+                <label key={opt.value} className="flex items-center py-0.5 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={opt.selected}
+                    onChange={(e) =>
+                      handleFilterChange(opt.value, e.target.checked)
+                    }
+                    className="mr-2 h-4 w-4 accent-indigo-600"
+                  />
+                  <span className="truncate">{opt.value}</span>
+                </label>
+              ))
+            )}
+          </div>
+          <button
+            onClick={handleApplyFilter}
+            className="brand-btn-primary mt-4 w-full py-2 text-xs"
+          >
+            Apply Filter
+          </button>
         </div>
       </div>
     );
   };
 
   const getTabClass = (tab) =>
-    `px-4 py-2 rounded ${
-      activeTab === tab ? "bg-gray-700 text-white" : "bg-gray-300"
+    `px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${
+      activeTab === tab
+        ? "bg-slate-900 text-white shadow-sm ring-1 ring-slate-900"
+        : "bg-white text-slate-600 border border-slate-200 hover:border-indigo-300 hover:text-slate-900"
     }`;
 
   const renderTabs = () => (
-    <div className="w-full overflow-x-auto scrollbar-hide mb-8 mt-4">
-      <div className="flex whitespace-nowrap gap-2 mb-4 min-w-max">
+    <div className="w-full py-1">
+      <div className="flex flex-wrap gap-2">
         <button
           onClick={() => setActiveTab("matched")}
           className={getTabClass("matched")}
@@ -2114,7 +2147,10 @@ const DoctorMatcher = () => {
 
   // Utility: Parse "DD/MM/YYYY" to "YYYY-MM-DD"
   const formatDDMMYYYYtoYYYYMMDD = (str) => {
-    const [day, month, year] = str.split("/");
+    if (!str || typeof str !== "string" || !str.includes("/")) return "";
+    const parts = str.split("/");
+    if (parts.length !== 3) return "";
+    const [day, month, year] = parts;
     return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   };
 
@@ -2126,6 +2162,8 @@ const DoctorMatcher = () => {
       data = matchedData.filter((doc) => doc.status === "unmatched");
     } else if (tabName === "unmatchedDoctor") {
       data = unmatchedDoctorData;
+    } else if (tabName === "unmatchedPro") {
+      data = unmatchedProData;
     } else if (tabName === "self") {
       data = selfData;
     } else if (tabName === "rmp") {
@@ -2230,7 +2268,8 @@ const DoctorMatcher = () => {
         displayName: "Adjustment Approved by",
         firstTabOnly: true,
       },
-      { key: "paidAmount", displayName: "Paid Amount", firstTabOnly: true },
+      { key: "approvedPaymentAmount", displayName: "Approved Payment Amount", firstTabOnly: true },
+      { key: "paidAmount", displayName: "Pending Payment Amount", firstTabOnly: true },
       {
         key: "paymentRemarks",
         displayName: "Payment Remarks",
@@ -2304,7 +2343,8 @@ const DoctorMatcher = () => {
         "ADJUSTMENT",
         "Adjustment Remarks",
         "Adjustment Approved by",
-        "Paid Amount",
+        "Approved Payment Amount",
+        "Pending Payment Amount",
         "Payment Remarks",
         "Payment Approved by",
       ];
@@ -2354,9 +2394,13 @@ const DoctorMatcher = () => {
         // Calculate Balance for 'matched' tab
         if (tabName === "matched") {
           const sDisPayable = parseFloat(row["sDisPayable"]) || 0;
-          const userSDis = parseFloat(row["userSDis"]) || 0;
+          const userSDis =
+            row.approved === true ? parseFloat(row["userSDis"]) || 0 : 0;
+          const approvedPaymentAmount =
+            parseFloat(row["approvedPaymentAmount"]) || 0;
           const paidAmount = parseFloat(row["paidAmount"]) || 0;
-          newRow["Balance"] = sDisPayable + userSDis - paidAmount;
+          newRow["Balance"] =
+            sDisPayable + userSDis - approvedPaymentAmount - paidAmount;
         }
 
         worksheet.addRow(newRow);
@@ -2513,289 +2557,313 @@ const DoctorMatcher = () => {
 
 
   return (
-    <div className="p-4">
-    <div className="flex items-center justify-between mb-6">
-      <h2 className="text-lg font-bold">
-        Doctor Matching & Discount Processor
-      </h2>
-  
-      <div className="flex items-center gap-4">
-        <input
-          type="date"
-          value={startDate}
-          onChange={(e) => setStartDate(e.target.value)}
-          className="border border-gray-300 rounded px-3 py-2 text-sm"
-          placeholder="Start Date"
+    <div className="space-y-5 pb-10">
+      {/* Executive RRCP Header Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-slate-950 text-white p-6 md:p-7 shadow-lg">
+        <div
+          className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full bg-indigo-600/25 blur-3xl"
+          aria-hidden="true"
         />
-        <span className="text-gray-500 text-sm">to</span>
-        <input
-          type="date"
-          value={endDate}
-          onChange={(e) => setEndDate(e.target.value)}
-          className="border border-gray-300 rounded px-3 py-2 text-sm"
-          placeholder="End Date"
-        />
-        <button
-          onClick={runDoctorAndDiscountUpdate}
-          disabled={loading}
-          className={`px-4 py-2 rounded ${
-            loading ? "bg-gray-400" : "bg-black hover:bg-black"
-          } text-white`}
-        >
-          {loading ? "Processing..." : "Process Data"}
-        </button>
-        <button
-          onClick={handleDownloadExcel}
-          className="px-4 py-2 rounded bg-gray-500 hover:bg-green-700 text-white"
-        >
-          Download Data
-        </button>
-      </div>
-    </div>
-  
-    {/* Last Date of Upload */}
-    <div className="mt-4">
-      <p className="text-sm text-gray-700">
-        <span className="font-medium">Last Date of Upload:</span> {lastDate}
-      </p>
-    </div>
-  
+        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
+                MedLedger Engine
+              </span>
+              {lastDate && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/10 text-slate-200 border border-white/10">
+                  Last upload: {lastDate}
+                </span>
+              )}
+            </div>
+            <h1 className="text-2xl md:text-[28px] font-bold tracking-tight leading-tight">
+              Doctor Matching &amp; Discount Processor
+            </h1>
+            <p className="text-sm text-slate-400 mt-1">
+              Match uploaded visits against Doctor &amp; Discount masters, resolve exceptions, and stage adjustments.
+            </p>
+          </div>
 
+          <div className="flex flex-wrap items-end gap-2.5 rounded-xl bg-white/5 border border-white/10 p-3 backdrop-blur-sm">
+            <div>
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1">
+                Start Date
+              </label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1">
+                End Date
+              </label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+            </div>
+            <button
+              onClick={runDoctorAndDiscountUpdate}
+              disabled={loading}
+              className="bg-indigo-500 hover:bg-indigo-400 text-white font-semibold px-4 py-2 rounded-lg text-xs transition disabled:opacity-50"
+            >
+              {loading ? "Processing..." : "Process Data"}
+            </button>
+            <button
+              onClick={handleDownloadExcel}
+              className="bg-white/10 hover:bg-white/20 text-white border border-white/15 font-semibold px-4 py-2 rounded-lg text-xs transition"
+            >
+              Download Excel
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Clickable Summary KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: "Matched Visits", value: matchedCount, tab: "matched", tone: "text-emerald-600", bar: "bg-emerald-500" },
+          { label: "Unmatched Items", value: partialCount, tab: "unmatched", tone: "text-amber-600", bar: "bg-amber-500" },
+          { label: "Unmatched Doctors", value: unmatchedDoctorCount, tab: "unmatchedDoctor", tone: "text-rose-600", bar: "bg-rose-500" },
+          { label: "Unmatched PRO", value: unmatchedProCount, tab: "unmatchedPro", tone: "text-indigo-600", bar: "bg-indigo-500" },
+        ].map((stat) => (
+          <button
+            key={stat.tab}
+            type="button"
+            onClick={() => setActiveTab(stat.tab)}
+            className={`brand-card brand-card-hover p-4 text-left relative overflow-hidden ${
+              activeTab === stat.tab ? "ring-2 ring-indigo-500/40 border-indigo-300" : ""
+            }`}
+          >
+            <div className={`absolute top-0 left-0 right-0 h-1 ${stat.bar}`} />
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {stat.label}
+            </div>
+            <div className={`text-2xl font-bold tabular-nums mt-1.5 ${stat.tone}`}>
+              {stat.value}
+            </div>
+          </button>
+        ))}
+      </div>
 
       {renderTabs()}
-      {loading ? <p>Loading...</p> : renderTable()}
+      {loading ? (
+        <div className="brand-card p-6 text-sm text-slate-500 flex items-center gap-2.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500 animate-ping" />
+          Loading RRCP records...
+        </div>
+      ) : (
+        renderTable()
+      )}
       {renderFilterPopup()}
       {newEntryModalDoc && (
-        <div className="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded shadow-lg w-[90vw] max-w-[95vw] max-h-[90vh] overflow-auto">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-semibold">Add New Billable Item</h2>
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="brand-card p-6 shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-5 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Add New Billable Item</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Item will be staged in Special Discount Master for Admin approval.
+                </p>
+              </div>
               <button
                 onClick={() => setNewEntryModalDoc(null)}
-                className="text-xl text-gray-600 hover:text-red-600"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition text-xl"
               >
                 &times;
               </button>
             </div>
 
-            <div className="overflow-x-auto">
-              <form
-                onSubmit={(e) => handleAddNewBillableItem(e, newEntryModalDoc)}
-              >
-                <table className="table-auto border w-full text-sm whitespace-nowrap">
-                  <thead>
-                    <tr className="bg-gray-100">
-                      <th className="border px-2 py-1 w-[100px]">Sr. No</th>
-                      <th className="border px-2 py-1 w-[150px]">UniqueId</th>
-                      <th className="border px-2 py-1 w-[150px]">Modalities</th>
-                      <th className="border px-2 py-1 w-[150px]">Name</th>
-                      <th className="border px-2 py-1">Unit Price</th>
-                      <th className="border px-2 py-1">
-                        MAXIMUM S. DISCOUNT PRICE
-                      </th>
-                      <th className="border px-2 py-1">Group A</th>
-                      <th className="border px-2 py-1">Group B</th>
-                      <th className="border px-2 py-1">Group C</th>
-                      <th className="border px-2 py-1">Group D</th>
-                      <th className="border px-2 py-1">Group E</th>
-                      <th className="border px-2 py-1">Group G</th>
-                      <th className="border px-2 py-1">Group F</th>
-                      <th className="border px-2 py-1">Group NEL</th>
-                      <th className="border px-2 py-1">Exception</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="border px-2 py-1 text-center">1</td>
+            <form
+              onSubmit={(e) => handleAddNewBillableItem(e, newEntryModalDoc)}
+              className="space-y-5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Unique ID</label>
+                  <input
+                    type="text"
+                    name="UniqueId"
+                    className="brand-input w-full bg-slate-50 text-slate-500 font-mono text-xs"
+                    value={uniqueId}
+                    readOnly
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Modality</label>
+                  <select
+                    name="Modalities"
+                    className="brand-input w-full text-xs"
+                    value={selectedModality}
+                    onChange={handleModalityChange}
+                    required
+                  >
+                    <option value="">Select modality</option>
+                    {modalities.map((mod) => (
+                      <option key={mod} value={mod}>
+                        {mod.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Item Name</label>
+                  <input
+                    type="text"
+                    name="Name"
+                    className="brand-input w-full text-xs"
+                    defaultValue={newEntryModalDoc["Billable Items"]}
+                  />
+                </div>
 
-                      {/* Unique ID field (auto-filled) */}
-                      <td className="border px-2 py-1">
-                        <input
-                          type="text"
-                          name="UniqueId"
-                          className="w-full px-1 py-0.5 border bg-gray-100"
-                          value={uniqueId}
-                          readOnly
-                          required
-                        />
-                      </td>
+                {[
+                  "Unit Price",
+                  "MAXIMUM S. DISCOUNT PRICE",
+                  "Group A",
+                  "Group B",
+                  "Group C",
+                  "Group D",
+                  "Group E",
+                  "Group G",
+                  "Group F",
+                  "Group NEL",
+                ].map((field) => (
+                  <div key={field}>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">{field}</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      name={field}
+                      placeholder="0.00"
+                      className="brand-input w-full text-xs"
+                    />
+                  </div>
+                ))}
 
-                      {/* Dropdown for Modalities */}
-                      <td className="border px-2 py-1">
-                        <select
-                          name="Modalities"
-                          className="w-full px-1 py-0.5 border"
-                          value={selectedModality}
-                          onChange={handleModalityChange}
-                          required
-                        >
-                          <option value="">Select</option>
-                          {modalities.map((mod) => (
-                            <option key={mod} value={mod}>
-                              {mod.toUpperCase()}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Exception</label>
+                  <input
+                    type="text"
+                    name="Exception"
+                    placeholder="Optional note"
+                    className="brand-input w-full text-xs"
+                  />
+                </div>
+              </div>
 
-                      <td className="border px-2 py-1">
-                        <input
-                          type="text"
-                          name="Name"
-                          className="w-full px-1 py-0.5 border"
-                          defaultValue={newEntryModalDoc["Billable Items"]}
-                        />
-                      </td>
-
-                      {[
-                        "Unit Price",
-                        "MAXIMUM S. DISCOUNT PRICE",
-                        "Group A",
-                        "Group B",
-                        "Group C",
-                        "Group D",
-                        "Group E",
-                        "Group G",
-                        "Group F",
-                        "Group NEL",
-                      ].map((field) => (
-                        <td key={field} className="border px-2 py-1">
-                          <input
-                            type="number"
-                            step="0.01"
-                            name={field}
-                            className="w-full px-1 py-0.5 border"
-                          />
-                        </td>
-                      ))}
-
-                      <td className="border px-2 py-1">
-                        <input
-                          type="text"
-                          name="Exception"
-                          className="w-full px-1 py-0.5 border"
-                        />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setNewEntryModalDoc(null)}
+                  className="brand-btn-secondary px-4 py-2 text-xs"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
-                  className="mt-4 bg-black text-white px-4 py-1 rounded hover:bg-gray-800 float-right"
+                  className="brand-btn-primary px-5 py-2 text-xs"
                 >
-                  Submit
+                  Submit for Approval
                 </button>
-              </form>
-            </div>
+              </div>
+            </form>
           </div>
         </div>
       )}
       {showAddDoctorModal && (
-  <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50">
-    <div className="bg-white p-6 rounded shadow-lg w-96">
-      <h3 className="text-lg font-bold mb-4">Add New Assigning Doctor</h3>
-      <p className="mb-2">ID: {latestAssignId}</p>
-      <input
-        type="text"
-        placeholder="Enter doctor name"
-        value={newDoctorName}
-        onChange={(e) => setNewDoctorName(e.target.value)}
-        className="w-full border px-3 py-2 rounded mb-4"
-      />
-      <div className="flex justify-end gap-2">
-        <button
-          onClick={() => setShowAddDoctorModal(false)}
-          className="px-4 py-2 border rounded"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={handleAddNewDoctor}
-          className="px-4 py-2 bg-blue-600 text-white rounded"
-        >
-          Save
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+        <div className="fixed inset-0 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm z-50 p-4">
+          <div className="brand-card p-6 shadow-2xl w-full max-w-md">
+            <h3 className="text-base font-bold text-slate-900 mb-1">Add New Assigning Doctor</h3>
+            <p className="text-xs text-slate-500 mb-4">Generated ID: <span className="font-mono font-semibold text-slate-700">{latestAssignId}</span></p>
+            <input
+              type="text"
+              placeholder="Enter doctor name"
+              value={newDoctorName}
+              onChange={(e) => setNewDoctorName(e.target.value)}
+              className="brand-input w-full py-2.5 mb-5"
+            />
+            <div className="flex justify-end gap-2.5">
+              <button
+                onClick={() => setShowAddDoctorModal(false)}
+                className="brand-btn-secondary px-4 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAddNewDoctor}
+                className="brand-btn-primary px-4 py-2 text-xs"
+              >
+                Save Doctor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {addDoctorModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center">
-          <div className="bg-white p-6 rounded-xl shadow-xl max-h-[90vh] overflow-auto w-[95%] max-w-[1200px] relative">
-            <h2 className="text-xl font-semibold mb-4">Add New Doctor</h2>
-
-            <table className="w-full border border-gray-300 text-sm">
-              <thead>
-                <tr className="bg-gray-100">
-                  {[
-                    "LOCATION",
-                    "UniqueId",
-                    "DR.NAME  ",
-                    "DR. NAME CODE",
-                    "HOSPITAL NAME",
-                    "DEGREE",
-                    "CONTACT NO",
-                    "OLD PRO",
-                    "PRESENT PRO",
-                    "INCENTIVE GROUP",
-                    "CONVERSION INCENTIVE GROUP",
-                    "INCENTIVE CYCLE",
-                    "CONFIRMATION",
-                    "VERIFIED",
-                    "TARGET INVESTIGATION",
-                  ].map((col) => (
-                    <th
-                      key={col}
-                      className="border px-2 py-1 whitespace-nowrap"
-                    >
-                      {col}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  {Object.keys(newDoctorData).map((key) => {
-                    if (key === "require_approval") return null;
-
-                    return (
-                      <td key={key} className="border px-2 py-1">
-                        {key === "UniqueId" || key === "DR.NAME  " ? (
-                          <span>{newDoctorData[key]}</span>
-                        ) : (
-                          <input
-                            type="text"
-                            value={newDoctorData[key]}
-                            className="w-full border p-1 rounded"
-                            onChange={(e) =>
-                              setNewDoctorData((prev) => ({
-                                ...prev,
-                                [key]: e.target.value,
-                              }))
-                            }
-                          />
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              </tbody>
-            </table>
-
-            <div className="mt-4 flex justify-end gap-4">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex justify-center items-center p-4">
+          <div className="brand-card p-6 shadow-2xl max-h-[90vh] overflow-y-auto w-full max-w-4xl">
+            <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Add New Doctor</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Doctor will be staged in Doctor Master for Admin approval.
+                </p>
+              </div>
               <button
                 onClick={() => setAddDoctorModalOpen(false)}
-                className="px-4 py-2 rounded bg-gray-300 hover:bg-gray-400"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition text-xl"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {Object.keys(newDoctorData).map((key) => {
+                if (key === "require_approval") return null;
+                const isReadOnly = key === "UniqueId" || key === "DR.NAME  ";
+                return (
+                  <div key={key}>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {key.trim()}
+                    </label>
+                    <input
+                      type="text"
+                      value={newDoctorData[key] ?? ""}
+                      readOnly={isReadOnly}
+                      className={`brand-input w-full text-xs ${
+                        isReadOnly ? "bg-slate-50 text-slate-500 font-medium" : ""
+                      }`}
+                      onChange={(e) =>
+                        setNewDoctorData((prev) => ({
+                          ...prev,
+                          [key]: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end gap-2.5">
+              <button
+                onClick={() => setAddDoctorModalOpen(false)}
+                className="brand-btn-secondary px-4 py-2 text-xs"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSubmitNewDoctor}
-                className="px-4 py-2 rounded bg-black text-white hover:bg-blue-700"
+                className="brand-btn-primary px-5 py-2 text-xs"
               >
-                Submit
+                Submit for Approval
               </button>
             </div>
           </div>

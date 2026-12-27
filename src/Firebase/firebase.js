@@ -1,27 +1,19 @@
-import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
-import { getStorage, ref, uploadBytesResumable } from 'firebase/storage';
+// Local database entry point (replaces live Firebase for local development).
+// All data is persisted in browser localStorage; swap src/localDb/* with Supabase later.
+import { getAuth } from '../localDb/auth';
+import { getFirestore } from '../localDb/firestore';
+import { getStorage, ref, uploadBytesResumable } from '../localDb/storage';
+import { seedLocalDatabase } from '../localDb/seed';
+import { seedHisDatabase } from '../localDb/hisSeed';
+import { hydrateAllFromSupabase } from '../localDb/supabaseSync';
 
-// Your web app's Firebase configuration
-const firebaseConfig = {
-  apiKey: "AIzaSyB7aEy78yQLdQOOJkn_b4T7WKQHZ0XF9I8",
-  authDomain: "referal-program-f0b12.firebaseapp.com",
-  projectId: "referal-program-f0b12",
-  storageBucket: "referal-program-f0b12.firebasestorage.app",
-  messagingSenderId: "808805135545",
-  appId: "1:808805135545:web:5ad8b97f6d62e7e8ebd768",
-  measurementId: "G-7YNHZDPQ35"
-};
+seedLocalDatabase();
+seedHisDatabase();
+// Syncs with Supabase schema HIS_LEDGER automatically when VITE_SUPABASE_URL/KEY are set
+hydrateAllFromSupabase();
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+const auth = getAuth();
+const db = getFirestore();
+const storage = getStorage();
 
-// Initialize Storage
-const storage = getStorage(app);
-
-const auth = getAuth(app);
-const db = getFirestore(app);
-
-// ✅ Export required Firebase services
-export { auth, db ,storage,ref,uploadBytesResumable};
+export { auth, db, storage, ref, uploadBytesResumable };
