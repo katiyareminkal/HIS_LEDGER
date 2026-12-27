@@ -5,28 +5,32 @@ import { onAuthStateChanged } from 'firebase/auth';
 
 import NavTop from './components/Navtop';
 import SideNav from './components/Sidebar';
+import ProductLandingPage from './components/pages/ProductLandingPage';
 import { DEMO_BRAND, isDemoModeEnabled, isMedLedgerLocked } from './config/demoConfig';
 
 function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
+  const isHomePage = location.pathname === '/';
   const isPublicPage =
     location.pathname === '/Login' ||
     location.pathname === '/SignUp' ||
     location.pathname === '/product';
   const [authReady, setAuthReady] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setCurrentUser(user || null);
       setAuthReady(true);
-      if (!user && !isPublicPage) {
+      if (!user && !isPublicPage && !isHomePage) {
         navigate('/Login', { replace: true });
       }
     });
     return () => unsubscribe();
-  }, [isPublicPage, navigate]);
+  }, [isPublicPage, isHomePage, navigate]);
 
-  if (!authReady && !isPublicPage) {
+  if (!authReady && !isPublicPage && !isHomePage) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -35,6 +39,15 @@ function Layout() {
           </div>
           <p className="text-sm font-medium text-slate-500">Loading workspace...</p>
         </div>
+      </div>
+    );
+  }
+
+  // Logged-out visitors on `/` see the public Product Landing Page instead of `/Login`
+  if (isHomePage && !currentUser) {
+    return (
+      <div className="min-h-screen w-full bg-slate-50">
+        <ProductLandingPage />
       </div>
     );
   }
