@@ -550,7 +550,7 @@ export default function ProductLandingPage() {
             { val: '12+', label: 'Connected HIS Modules' },
             { val: 'Auto-Sync', label: 'CareFlow → MedLedger' },
             { val: '3-Step', label: 'Payout Approval Control' },
-            { val: 'India-Ready', label: '₹ • UPI • NEFT • TPA' },
+            { val: 'Global-Ready', label: '₹ • $ • AED • £ • GST/VAT' },
           ].map((m) => (
             <div key={m.label}>
               <div className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">{m.val}</div>
@@ -656,7 +656,7 @@ export default function ProductLandingPage() {
             Simple, Flexible Deployment Plans
           </h2>
           <p className="text-sm text-slate-600">
-            Start with CareFlow HIS and unlock MedLedger whenever you are ready. Custom hospital branding included.
+            Start with CareFlow HIS and unlock MedLedger whenever you are ready. Custom hospital branding, currency (₹ / $ / AED / £), and tax rules (GST / VAT) included.
           </p>
         </div>
 
