@@ -123,7 +123,7 @@ const ContactUs = () => {
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="h-4 w-4 text-indigo-400 flex-shrink-0" />
-                <span className="text-slate-200 font-medium">contact@askmesolutions.com</span>
+                <span className="text-slate-200 font-medium">info@askmesolutions.com</span>
               </div>
             </div>
           </div>

@@ -14,7 +14,7 @@ export const DEMO_BRAND = {
   website: 'https://askmesolutions.com',
   websiteLabel: 'askmesolutions.com',
   whatsappNumber: '919111900007',
-  email: 'sales@askmesolutions.com',
+  email: 'info@askmesolutions.com',
 };
 
 // Default to true for the Demo Banner so screenshots always carry brand attribution.

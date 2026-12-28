@@ -750,11 +750,16 @@ export default function ProductLandingPage() {
 
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 py-6">
-        <div className="max-w-7xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <span>&copy; {new Date().getFullYear()} CareFlow HIS + MedLedger &bull; Built by <strong>{DEMO_BRAND.company}</strong></span>
-          <a href={DEMO_BRAND.website} target="_blank" rel="noopener noreferrer" className="font-semibold text-teal-700 hover:underline">
-            {DEMO_BRAND.websiteLabel}
-          </a>
+          <div className="flex flex-wrap items-center gap-4">
+            <a href={`mailto:${DEMO_BRAND.email}`} className="font-semibold text-slate-700 hover:text-teal-700 hover:underline">
+              {DEMO_BRAND.email}
+            </a>
+            <a href={DEMO_BRAND.website} target="_blank" rel="noopener noreferrer" className="font-semibold text-teal-700 hover:underline">
+              {DEMO_BRAND.websiteLabel}
+            </a>
+          </div>
         </div>
       </footer>
 
@@ -795,6 +800,12 @@ export default function ProductLandingPage() {
                     className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
                   >
                     <MessageCircle className="h-4 w-4" /> Get Demo Faster on WhatsApp
+                  </a>
+                  <a
+                    href={`mailto:${DEMO_BRAND.email}?subject=${encodeURIComponent(`Demo Request — ${form.hospital}`)}&body=${encodeURIComponent(`Name: ${form.name}\nHospital/Clinic: ${form.hospital}\nContact: ${form.contact}`)}`}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                  >
+                    Email {DEMO_BRAND.email}
                   </a>
                   <button
                     type="button"

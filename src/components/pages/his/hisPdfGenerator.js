@@ -28,7 +28,7 @@ function drawBrandHeader(doc, docType, refCode) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(203, 213, 225);
-  doc.text('D-9, Sector-3, Noida, UP - 201301  |  +91 9111900007  |  askmesolutions.com', 30, 18.5);
+  doc.text('D-9, Sector-3, Noida, UP - 201301  |  +91 9111900007  |  info@askmesolutions.com', 30, 18.5);
   doc.text('CareFlow HIS Clinical Suite', 30, 23);
 
   // Right document type & ID
